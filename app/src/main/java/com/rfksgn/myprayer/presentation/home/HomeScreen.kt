@@ -1,8 +1,12 @@
 package com.rfksgn.myprayer.presentation.home
 
 import android.os.Build
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,14 +15,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -27,6 +36,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -45,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,17 +70,22 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.rfksgn.myprayer.core.permission.AdzanReadiness
 import com.rfksgn.myprayer.core.permission.rememberAdzanReadiness
+import com.rfksgn.myprayer.data.local.ThemeMode
 import com.rfksgn.myprayer.domain.model.ReminderMode
 import com.rfksgn.myprayer.ui.theme.SkyStone
+import com.rfksgn.myprayer.ui.theme.badge
+import com.rfksgn.myprayer.ui.theme.brassText
+import com.rfksgn.myprayer.ui.theme.overline
+import com.rfksgn.myprayer.ui.theme.launchEntrance
 import com.rfksgn.myprayer.ui.theme.prayerSky
+import com.rfksgn.myprayer.ui.theme.readout
+import com.rfksgn.myprayer.ui.theme.subLine
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -84,6 +102,9 @@ fun HomeScreen(
     onRefreshLocationClick: () -> Unit,
     onToggleAlarm: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenQibla: () -> Unit,
+    themeMode: ThemeMode,
+    onCycleThemeMode: () -> Unit,
     onOpenAlKahf: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -123,8 +144,17 @@ fun HomeScreen(
         )
     }
 
-    val nextPrayerTargetTime = prayers.find { it.name == schedule.nextPrayerName }?.time ?: ""
-    val activeReminders = uiState.reminderModes.count { it.value != ReminderMode.SILENT }
+    val nextPrayerItem = prayers.find { it.keyName == schedule.nextPrayerName }
+    val nextPrayerTargetName = nextPrayerItem?.name ?: schedule.nextPrayerName
+    val nextPrayerTargetTime = nextPrayerItem?.time ?: ""
+
+    val reminderKeys = prayers.filterNot { it.isSunnah }.map { it.keyName }
+    val modeOf = { key: String -> uiState.reminderModes[key] ?: ReminderMode.ADZAN }
+    val activeReminders = reminderKeys.count { modeOf(it) != ReminderMode.SILENT }
+    // Terbit has no reminder, so it has no mode to report
+    val nextMode = nextPrayerItem?.takeUnless { it.isSunnah }?.let { modeOf(it.keyName) }
+    // The hint teaches the reminder icons until the first change; after that the undo snackbar has taught it
+    val showModeHint = reminderKeys.all { modeOf(it) == ReminderMode.ADZAN }
 
     // Secondary text sits on the tinted sky; deepen Stone in light mode so it keeps ≥4.5:1
     val baseScheme = MaterialTheme.colorScheme
@@ -137,12 +167,14 @@ fun HomeScreen(
       BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val viewportHeight = maxHeight
         val scrollState = rememberScrollState()
+        // The plate centres on the theme hub: status bar, the 8dp top padding, then half the 48dp hub
+        val hubCenterY = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp + 24.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
                 // After the scroll so the sky and astrolabe plate scroll with the content
-                .prayerSky(schedule.nextPrayerName)
+                .prayerSky(schedule.nextPrayerName, hubCenterY)
                 .heightIn(min = viewportHeight)
                 // The sky runs under the status bar; content starts below it
                 .statusBarsPadding()
@@ -151,110 +183,106 @@ fun HomeScreen(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // 1. HEADER: the location pill wraps under the date when both don't fit
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = hijriDateString.uppercase(),
-                        style = TextStyle(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
-                            color = MaterialTheme.colorScheme.secondary
+            // 1. HEADER: dates with the location under them, and the theme hub at the plate's centre
+            Row(modifier = Modifier.fillMaxWidth().launchEntrance(0), verticalAlignment = Alignment.Top) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = hijriDateString.uppercase(),
+                            style = MaterialTheme.typography.overline,
+                            color = MaterialTheme.colorScheme.brassText
                         )
-                    )
-                    Text(
-                        text = schedule.dateFormatted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = schedule.dateFormatted,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LocationPill(
+                        locationName = uiState.locationName,
+                        isUpdating = uiState.isUpdatingLocation,
+                        onClick = onRefreshLocationClick
                     )
                 }
-
-                LocationPill(
-                    locationName = uiState.locationName,
-                    isUpdating = uiState.isUpdatingLocation,
-                    onClick = onRefreshLocationClick
-                )
+                Spacer(modifier = Modifier.width(12.dp))
+                ThemeHub(mode = themeMode, onClick = onCycleThemeMode)
             }
 
             // First run: the schedule below is Jakarta's until the user shares a location
             if (uiState.isDefaultLocation) {
-                LocationSetupCard(
-                    cityName = uiState.locationName,
-                    isUpdating = uiState.isUpdatingLocation,
-                    onUseMyLocation = onRefreshLocationClick
-                )
+                Box(Modifier.launchEntrance(1)) {
+                    LocationSetupCard(
+                        cityName = uiState.locationName,
+                        isUpdating = uiState.isUpdatingLocation,
+                        onUseMyLocation = onRefreshLocationClick
+                    )
+                }
             }
 
             // 2. NEXT PRAYER: the name leads; time and countdown share one line beneath it
-            NextPrayerBlock(
-                nextPrayerName = schedule.nextPrayerName,
-                nextPrayerTime = nextPrayerTargetTime,
-                countdownText = uiState.countdownText,
-                qiblaDirection = schedule.qiblaDirection,
-                // Location comes first on first run; permissions are surfaced once it is set
-                readiness = if (uiState.isDefaultLocation) null else readiness,
-                activeReminders = activeReminders,
-                onFixReadiness = onOpenSettings
-            )
+            Box(Modifier.launchEntrance(2)) {
+                NextPrayerBlock(
+                    nextPrayerName = nextPrayerTargetName,
+                    nextPrayerTime = nextPrayerTargetTime,
+                    countdownText = uiState.countdownText,
+                    qiblaDirection = schedule.qiblaDirection,
+                    // Location comes first on first run; permissions are surfaced once it is set
+                    readiness = if (uiState.isDefaultLocation) null else readiness,
+                    activeReminders = activeReminders,
+                    nextMode = nextMode,
+                    onFixReadiness = onOpenSettings,
+                    onOpenQibla = onOpenQibla
+                )
+            }
           }
 
             // Banner Sunnah Jumat: Muncul otomatis Kamis ba'da Maghrib s/d Jumat sebelum Maghrib
             if (showAlKahfBanner) {
-                AlKahfSunnahCard(onClick = onOpenAlKahf)
+                Box(Modifier.launchEntrance(3)) {
+                    AlKahfSunnahCard(onClick = onOpenAlKahf)
+                }
             }
 
-            // 3. SCHEDULE
+            // 3. SCHEDULE. No header; the reminder hint shows above the rows until the first change.
+            val scheduleOffset = if (showAlKahfBanner) 4 else 3
             Column(
                 modifier = Modifier.padding(top = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                if (showModeHint) {
                     Text(
-                        text = "JADWAL WAKTU SHOLAT",
-                        style = TextStyle(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Ketuk ikon untuk ubah mode",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Ketuk lonceng untuk berganti: adzan, getar, mati.",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .launchEntrance(scheduleOffset)
+                            .padding(horizontal = 4.dp)
                     )
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    prayers.forEach { item ->
-                        val isNext = item.name == schedule.nextPrayerName
+                    prayers.forEachIndexed { index, item ->
+                        val isNext = item.keyName == schedule.nextPrayerName
                         val isPassed = isPrayerPassed(item.time, currentTime, isNext)
-                        val mode = uiState.reminderModes[item.name] ?: ReminderMode.ADZAN
+                        val mode = uiState.reminderModes[item.keyName] ?: ReminderMode.ADZAN
 
-                        PrayerTimelineItem(
-                            name = item.name,
-                            time = item.time,
-                            isNext = isNext,
-                            isPassed = isPassed,
-                            isSunnah = item.isSunnah,
-                            reminderMode = mode,
-                            onToggleAlarm = { onToggleAlarm(item.name) }
-                        )
+                        Box(Modifier.launchEntrance(scheduleOffset + 1 + index)) {
+                            PrayerTimelineItem(
+                                name = item.name,
+                                time = item.time,
+                                isNext = isNext,
+                                isPassed = isPassed,
+                                isSunnah = item.isSunnah,
+                                reminderMode = mode,
+                                onToggleAlarm = { onToggleAlarm(item.keyName) }
+                            )
+                        }
                     }
                 }
             }
@@ -263,8 +291,52 @@ fun HomeScreen(
     }
 }
 
+/**
+ * The plate's centre pin: a 40dp paper disc with a 1dp primary ring and a primary glyph, in a 48dp target.
+ * Quiet on purpose, so the prayer name stays the strongest mark. Each tap moves Otomatis, Terang, Gelap, then back.
+ */
 @Composable
-private fun LocationPill(
+private fun ThemeHub(mode: ThemeMode, onClick: () -> Unit) {
+    val label = when (mode) {
+        ThemeMode.AUTO -> "Otomatis"
+        ThemeMode.LIGHT -> "Terang"
+        ThemeMode.DARK -> "Gelap"
+    }
+    val disc by animateColorAsState(MaterialTheme.colorScheme.surface, tween(300), label = "hubDisc")
+    val glyph by animateColorAsState(MaterialTheme.colorScheme.primary, tween(300), label = "hubGlyph")
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = "Ganti tema", onClick = onClick)
+            .semantics { contentDescription = "Tema: " + label },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(disc, CircleShape)
+                .border(1.dp, glyph, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Crossfade(targetState = mode, animationSpec = tween(200), label = "hubIcon") { m ->
+                Icon(
+                    imageVector = when (m) {
+                        ThemeMode.AUTO -> Icons.Filled.Contrast
+                        ThemeMode.LIGHT -> Icons.Filled.LightMode
+                        ThemeMode.DARK -> Icons.Filled.DarkMode
+                    },
+                    contentDescription = null,
+                    tint = glyph,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LocationPill(
     locationName: String,
     isUpdating: Boolean,
     onClick: () -> Unit
@@ -396,7 +468,9 @@ private fun NextPrayerBlock(
     qiblaDirection: Double,
     readiness: AdzanReadiness?,
     activeReminders: Int,
-    onFixReadiness: () -> Unit
+    nextMode: ReminderMode?,
+    onFixReadiness: () -> Unit,
+    onOpenQibla: () -> Unit
 ) {
     val zoneLabel = remember { localZoneLabel() }
     val primary = MaterialTheme.colorScheme.primary
@@ -414,12 +488,7 @@ private fun NextPrayerBlock(
             // Shrinks rather than clips for long names (Maghrib) at large font scales
             BasicText(
                 text = nextPrayerName,
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 0.92.em,
-                    letterSpacing = (-0.03).em,
-                    color = onSurface
-                ),
+                style = MaterialTheme.typography.displayLarge.copy(color = onSurface),
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 40.sp, maxFontSize = 80.sp)
             )
@@ -435,13 +504,8 @@ private fun NextPrayerBlock(
                     }
                     append(" lagi")
                 },
-                style = TextStyle(
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                style = MaterialTheme.typography.subLine,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -457,6 +521,8 @@ private fun NextPrayerBlock(
             ReminderStatus(
                 readiness = readiness,
                 activeReminders = activeReminders,
+                nextPrayerName = nextPrayerName,
+                nextMode = nextMode,
                 onFix = onFixReadiness,
                 modifier = Modifier.weight(1f)
             )
@@ -464,36 +530,45 @@ private fun NextPrayerBlock(
             val degrees = qiblaDirection.roundToInt()
             Text(
                 text = "Kiblat $degrees°",
-                style = TextStyle(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
+                style = MaterialTheme.typography.readout,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                modifier = Modifier.semantics {
-                    contentDescription =
-                        "Arah kiblat $degrees derajat, ${compassPointName(qiblaDirection)}"
-                }
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Buka Kiblat", onClick = onOpenQibla)
+                    .heightIn(min = 48.dp)
+                    .wrapContentHeight()
+                    .padding(start = 4.dp)
+                    .semantics {
+                        contentDescription =
+                            "Arah kiblat $degrees derajat, ${compassPointName(qiblaDirection)}"
+                    }
             )
         }
     }
 }
 
-/** The adzan's readiness in one line; tappable when something needs fixing. */
+/**
+ * Answers "will my next adzan sound?" in one line, most urgent first: notifications off, exact alarms off
+ * (tappable, to Setelan), then the next prayer muted, then the day's count. It never shows a check while
+ * the next reminder is off.
+ */
 @Composable
 private fun ReminderStatus(
     readiness: AdzanReadiness?,
     activeReminders: Int,
+    nextPrayerName: String,
+    nextMode: ReminderMode?,
     onFix: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val problem = when {
         readiness == null -> null
         !readiness.notifications -> "Notifikasi adzan belum aktif"
+        !readiness.exactAlarm -> "Adzan bisa terlambat"
         else -> null
     }
-    val textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val textStyle = MaterialTheme.typography.readout
     val goldAccent = MaterialTheme.colorScheme.secondary
 
     if (problem != null) {
@@ -520,25 +595,28 @@ private fun ReminderStatus(
             Text(
                 text = "Perbaiki",
                 style = textStyle.copy(fontWeight = FontWeight.Bold),
-                color = goldAccent,
+                color = MaterialTheme.colorScheme.brassText,
                 maxLines = 1
             )
         }
     } else {
-        val status = when (activeReminders) {
-            0 -> "Semua pengingat nonaktif"
-            5 -> "Pengingat aktif · 5 waktu"
+        val nextMuted = nextMode == ReminderMode.SILENT && activeReminders > 0
+        val status = when {
+            activeReminders == 0 -> "Semua pengingat nonaktif"
+            nextMuted -> "Pengingat $nextPrayerName nonaktif"
+            activeReminders == 5 -> "Pengingat aktif · 5 waktu"
             else -> "Pengingat aktif · $activeReminders dari 5 waktu"
         }
+        val muted = activeReminders == 0 || nextMuted
         Row(
             modifier = modifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = if (activeReminders == 0) Icons.Default.NotificationsOff else Icons.Default.CheckCircle,
+                imageVector = if (muted) Icons.Default.NotificationsOff else Icons.Default.CheckCircle,
                 contentDescription = null,
-                tint = if (activeReminders == 0) MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp)
             )
@@ -612,12 +690,9 @@ private fun PrayerTimelineItem(
                         Text(
                             text = "BERIKUTNYA",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = TextStyle(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            style = MaterialTheme.typography.badge,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
                         )
                     }
                 }
@@ -692,7 +767,7 @@ private fun isPrayerPassed(timeStr: String, now: LocalTime, isNext: Boolean): Bo
 }
 
 /** WIB / WITA / WIT from the device's current offset; GMT±h anywhere else. */
-private fun localZoneLabel(): String {
+internal fun localZoneLabel(): String {
     val offsetSeconds = ZonedDateTime.now(ZoneId.systemDefault()).offset.totalSeconds
     return when (offsetSeconds) {
         7 * 3600 -> "WIB"
@@ -774,7 +849,7 @@ private fun AlKahfSunnahCard(onClick: () -> Unit) {
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = MaterialTheme.colorScheme.brassText
                     )
                 )
                 Text(

@@ -29,10 +29,19 @@ colors:
   sage-muted: "#8A9991"
   error-container-dark: "#8C1D18"
   on-error-container-dark: "#F9DEDC"
-  carpet-red: "#7A1522"
-  carpet-ivory: "#F2E3C6"
-  carpet-gold: "#E0B04A"
   kaaba-black: "#141413"
+  quran-night-bg: "#10110D"
+  quran-night-surface: "#181914"
+  quran-night-variant: "#24211A"
+  quran-night-border: "#2C2A23"
+  quran-night-ink: "#E9E2D0"
+  quran-night-muted: "#9A927E"
+  quran-night-latin: "#B5AC96"
+  quran-night-jade: "#7FC8A6"
+  quran-night-amber: "#D9B45A"
+  quran-night-mist: "#3A3729"
+  quran-night-container: "#1E2A23"
+  quran-night-error: "#E8A08F"
 typography:
   display:
     fontFamily: "Roboto, sans-serif"
@@ -143,9 +152,8 @@ components:
     textColor: "{colors.stone-muted}"
     typography: "{typography.label}"
   nav-item-selected:
-    backgroundColor: "{colors.cypress-tint}"
+    # The astrolabe pointer and selected icon. Jadwal, Kiblat and Setelan; Al-Quran takes its own palette (see Navigation)
     textColor: "{colors.cypress-primary}"
-    rounded: "{rounded.full}"
 ---
 
 # Design System: MyPrayer
@@ -154,7 +162,7 @@ components:
 
 **Creative North Star: "The Brass Astrolabe"**
 
-MyPrayer is an instrument for reading sacred time. The astrolabe is the governing image: brass markings on deep cypress, fine graduated ticks, and numerals set in tabular figures so a time or a bearing never shifts as it counts. Precision lives in the numerals and the brass accents. The Kiblat tab turns the astrolabe into a sundial: Tongkat Istiwa, after Rashdul Kiblat, the days the sun stands over the Ka'bah and every upright stick's shadow lies on the Qibla line. Setelan keeps a mosque-carpet palette of its own.
+MyPrayer is an instrument for reading sacred time. The astrolabe is the governing image: brass markings on deep cypress, fine graduated ticks, and numerals set in tabular figures so a time or a bearing never shifts as it counts. Precision lives in the numerals and the brass accents. The Kiblat tab turns the astrolabe into a sundial: Tongkat Istiwa, after Rashdul Kiblat, the days the sun stands over the Ka'bah and every upright stick's shadow lies on the Qibla line. Setelan turns it into a clock: the five prayers stand on the astrolabe's hour scale at their real times.
 
 Around that precision, the surfaces stay calm and devotional. Backgrounds are warm limestone, never stark white. Cards are flat with hairline outlines and softly rounded corners. Gold appears in small amounts and means something each time it does. The density is that of a single-column phone schedule: one large prayer name, six rows, and plenty of air between them. The intended feel is quiet and respectful, an app you open five times a day without it ever raising its voice.
 
@@ -180,6 +188,7 @@ A two-hue palette: deep evergreen for structure and state, brass gold for moment
 
 ### Secondary
 - **Brass Gold** (`brass-gold`) / **Lit Amber** (`amber-gold`, dark): the moment colour. Used for the Hijri date line, reminder icons on upcoming rows. It also marks a missing permission (warning icon). That is the only place gold means "attention" rather than "moment".
+- **Brass Ink** (`#75580C`, `BrassInk`): brass for words in light mode. Brass Gold reads at about 2:1 on limestone and the skies, so every gold text (the Hijri date, "Perbaiki", "Sunnah Hari Jumat", Setelan's next-prayer time) reads `MaterialTheme.colorScheme.brassText`: Brass Ink by day (at least 4.6:1 on all five skies), Lit Amber at night. Icons, dots, rings and the plate keep `secondary`.
 
 ### Neutral
 - **Warm Limestone** (`limestone-bg`) / **Obsidian Night** (`obsidian-bg`): screen background. Warm, never pure white or pure black.
@@ -206,13 +215,20 @@ The schedule screen's top is tinted by the next prayer, so the page itself says 
 - **Stop Rose** (`error-container`, `on-error-container`; dark `error-container-dark`): only the "Hentikan" (stop adzan) button. These are Material 3 baseline values and are not yet set explicitly in the theme.
 - **Kaaba Black** (`kaaba-black`): the Kaaba emblem body only.
 
-### Setelan Carpet
-Setelan has its own carpet colours, defined in `Color.kt` and used nowhere else. They are the same in both schemes; dark mode darkens the carpet 45% toward black (`carpetColor`).
-- **Carpet Red** (`carpet-red`): the verdict hero.
-- **Carpet Ivory** (`carpet-ivory`): text, hairlines and the arch motif on the hero.
-- **Carpet Gold** (`carpet-gold`): the missing-permission count and icons on the hero, and the dark-mode accent.
+Kiblat and Setelan use the main palette and the time-of-day sky. On Kiblat, Brass Gold marks the Ka'bah and the aligned state; on Setelan, the next prayer and missing permissions.
 
-Kiblat uses the main palette and the time-of-day sky; Brass Gold marks the Ka'bah and the aligned state.
+### Quran Malam Hangat
+The Quran tab has a night scheme of its own: a warm, low-glare page, like reading a mushaf by lamplight. It replaces Obsidian Night only on the Quran tab and its navigation bar. Tokens live in `Color.kt` (`QuranNight*`); `QuranTheme` in `Theme.kt` applies them.
+- **Surfaces:** Warm Black (`quran-night-bg`) page, `quran-night-surface` cards and nav bar, `quran-night-border` hairlines and ayah dividers. Warm, never green-black.
+- **Text:** Ivory (`quran-night-ink`) for Arabic and titles, ivory at 88% for the translation, Warm Latin (`quran-night-latin`) for the italic transliteration, `quran-night-muted` for meta. Ivory, not white: pure white blooms on OLED in a dark room.
+- **Amber** (`quran-night-amber`): the ayah-end medallion, the surah's Arabic name and the resume ribbon. Nothing else.
+- **Jade** (`quran-night-jade`): interactive state only (Simpan ayat, the progress line, selected controls). Never text that is read.
+- **Error** (`quran-night-error`, warm rose, with `#3A1510` on it): load errors. The same value is the app's dark `error` role.
+- **Reading order:** Arabic (14.6:1), then translation (11.5:1), then Latin (8.4:1). Latin must never be the most colourful text on the page.
+
+**When it shows.** Automatically: night from Isya to Subuh and whenever the phone is in dark mode. There is no manual override. By day the tab uses the light scheme, with cypress for the medallion. The status and navigation bar icons follow the page, not the system theme.
+
+**Reader colours without a Material role** (Latin line, open-ayah fill at ink 6%, jump-pill edge at ink 18%) come from `LocalQuranReadingColors`. Screens read them; they never branch on the scheme.
 
 ### Named Rules
 **The Brand Palette Rule.** MyPrayer always renders its own palette. Dynamic Color (Material You) is not supported on any Android version; `MyPrayerTheme` takes no `dynamicColor` parameter.
@@ -240,21 +256,28 @@ Adding a component that reads a new role means adding that role to both schemes.
 - **Time** (600, 17sp, tabular; 700 when it's the next prayer): prayer times in the schedule.
 - **Body** (500, 16sp/24sp, 0.5sp tracking; 700 for the next prayer): prayer names.
 - **Body small** (400, 14sp/20sp): permission titles and audio file names (set to 600), plus supporting copy.
-- **Label** (500, 12sp/16sp): buttons, chips, pill text, nav labels (700 when selected).
-- **Overline** (700, 11sp, 1.2–1.5sp tracking, uppercase): section headers and the Hijri date. The "BERIKUTNYA" badge uses a 9sp, 0.8sp-tracked micro version.
+- **Label** (500, 12sp/16sp): buttons, chips, pill text, nav labels (one weight in both states).
+- **Overline** (700, 11sp, 1.4sp tracking, uppercase; `typography.overline`): the Hijri date, Jadwal's only overline. The "BERIKUTNYA" badge is `typography.badge` (700, 11sp, 0.8sp tracking), Material's smallest label size.
 
 ### Named Rules
 **The Steady Numerals Rule.** Every number that changes or is compared (times, countdowns, degrees, deltas, volume percentage) uses tabular figures (`fontFeatureSettings = "tnum"`). A countdown that jitters breaks the instrument.
 
 **The Overline Budget Rule.** Uppercase overlines are labels, not decoration: at most one per section. Copy in them should be devotional rather than technical. Kiblat and Setelan use none.
 
-Sizes are in sp. Ad-hoc `TextStyle(fontSize = …)` values in screens should move into the theme's `Typography` so they follow the system font scale and stay consistent.
+Sizes are in sp. Shared roles live in `ui/theme/Type.kt`, not in screens:
+- **Display** is Material's `displayLarge` (tabular, so the Kiblat degrees hold still), used by Jadwal's prayer name and Kiblat's hero.
+- **Sub-line** is `MaterialTheme.typography.subLine` (500, 15sp/20, tabular, balanced line breaks), used under both heroes.
+- **Readout** is `MaterialTheme.typography.readout` (600, 12sp, tabular), used for "Kiblat {n}°", "Arah HP {n}°" and the reminder status.
+- Kiblat's notes use Material's `bodyMedium` (14sp/20), the body-small role.
+
+- **Overline** and **Badge** are `MaterialTheme.typography.overline` and `.badge`. The prayer-row time (17sp tabular) is still screen-local and should move into `Type.kt` the same way.
 
 ## Background
 
 ### Astrolabe Plate (schedule screen)
 - **Sky:** the next prayer's sky colour at the very top, fading to the screen background by 300dp. It runs under the status bar.
-- **Plate:** altitude rings every 28dp and 24 hour lines (every 15°), 1dp, in the body colour at 25%. Centred off-screen (60dp in from the right edge, 80dp down), visible from 46dp to 220dp from the centre and gone by 360dp, so it sits behind the header and the prayer name and never reaches the schedule rows.
+- **Plate:** altitude rings every 28dp and 24 hour lines (every 15°), 1dp, in the body colour at 25%. Centred on the theme hub (44dp in from the right edge, at the header row's middle below the status bar), visible from 46dp to 220dp from the centre and gone by 360dp, so it sits behind the header and the prayer name and never reaches the schedule rows.
+- **Theme hub:** the plate's hollow centre holds the app's theme control: a 40dp Paper / Pine Surface disc with a 1dp primary ring (cypress by day, jade at night) in a 48dp target, with a 6dp halo of the body colour at 14% drawn by the plate. It is the plate's centre pin, kept quiet so the prayer name stays the strongest mark. The glyph is in primary: half-filled circle for Otomatis (follows the phone), sun for Terang, moon for Gelap. Each tap moves to the next mode; the choice persists and applies to every tab. On the Quran tab, Otomatis keeps its own night window (Isya to Subuh, or a dark phone). The header gives the hub row 1 to itself: Hijri and Gregorian dates on the left with the location link under them.
 - **Sun or moon:** a 12dp body-colour disc with halos of 11dp (18%) and 17dp (8%). Its x follows the sun's position for the prayer (low left at Subuh, high centre at Dzuhur, low right at Maghrib, the moon at Isya). It travels in the free band between the header and the name (160dp at the horizon, 128dp at the zenith), so it never shows through text.
 - **Motion:** colours and the sun move over 800ms when the next prayer changes.
 - Drawn after the scroll modifier, so it scrolls with the content.
@@ -265,7 +288,7 @@ A single column on phones. Jadwal fits one screen and does not scroll: it is two
 
 The Kiblat screen is not scrolled. Like Jadwal, its sky runs under the status bar. The header row sits at the 20dp gutter below the status bar, the stick stands 286dp below the status bar (raised on short screens so its shadow clears the panel), and the guidance panel sits on a fade at the bottom.
 
-Navigation is a three-item Material navigation bar (Jadwal, Kiblat, Setelan) with a 1dp hairline above it and no tonal elevation. There is no tablet or landscape adaptation yet. A navigation rail on expanded widths is the expected path when that is needed.
+Navigation is a four-item bar (Jadwal, Kiblat, Al-Quran, Setelan) with a 1dp hairline above it, no tonal elevation, and an astrolabe pointer marking the selected tab. There is no tablet or landscape adaptation yet. A navigation rail on expanded widths is the expected path when that is needed.
 
 ## Elevation & Depth
 
@@ -289,9 +312,12 @@ Calm and devotional: soft corners, generous padding, quiet outlines. The instrum
 No card. The block sits straight on the screen background, so the prayer name is the one dominant mark on the screen.
 - **Name:** the next prayer ("Isya") in Display, Ink Charcoal / Crisp White. 24dp of air above it (the 16dp block gap plus 8dp).
 - **Sub-line:** 10dp below the name, one line in 15sp medium Stone: "pukul **19:12** WIB · **00:24:30** lagi". The time is bold Deep Cypress; the countdown is semibold ink; both tabular. The zone label comes from the device offset (WIB, WITA or WIT; GMT±h elsewhere). Name and sub-line are one merged group for screen readers.
-- **Status row:** 16dp below the sub-line, under a hairline at 60%, a 48dp row. Left, the reminder status; right, "Kiblat {n}°", whose screen-reader label names the 16-point compass direction.
-  - When the adzan is set up: a cypress check icon and "Pengingat aktif · 5 waktu" (or "n dari 5", or "Semua pengingat nonaktif") in Stone.
-  - When notifications are off: a gold warning icon, "Notifikasi adzan belum aktif" in ink, and a gold bold "Perbaiki". The whole row is a 48dp button that opens Setelan.
+- **Status row:** 16dp below the sub-line, under a hairline at 60%, a 48dp row. Left, the reminder status; right, "Kiblat {n}°", a 48dp button that opens Kiblat, whose screen-reader label names the 16-point compass direction.
+  - The status answers "will my next adzan sound?", most urgent first, and never shows a check while the next reminder is off:
+  - Notifications off: a gold warning icon, "Notifikasi adzan belum aktif" in ink, and a bold Brass Ink "Perbaiki". The whole row is a 48dp button that opens Setelan.
+  - Exact alarms off (only possible on Android 12/12L; `USE_EXACT_ALARM` keeps them on from 13): the same form, "Adzan bisa terlambat".
+  - Next prayer muted: a Stone bell-off icon and "Pengingat {waktu} nonaktif" in Stone.
+  - Otherwise: a cypress check and "Pengingat aktif · 5 waktu" (or "n dari 5 waktu"), or a bell-off and "Semua pengingat nonaktif".
   - On first run, while the location is still the default, the row shows the neutral count, so the setup card is the only call to action.
 
 ### Prayer Rows
@@ -301,27 +327,40 @@ The 48dp trailing control sets the row height, giving a compact row of 52dp (60d
 - **Passed:** background fill, hairline at 50%, text at 62% opacity, which keeps it at or above 4.5:1 on Warm Limestone.
 - **Trailing control:** a 48dp icon button that cycles the reminder mode (adzan, vibrate, off). Its icon is gold on upcoming rows, cypress on the next row, and muted at 60% when off. Its screen-reader label states the current mode: "Pengingat Isya: Getar Saja. Ketuk untuk mengganti." Every change shows a snackbar with "Urungkan" (undo). Terbit shows a static sun icon in a 48dp box instead, since it isn't a prayer and has no reminder.
 
+### Friday Card
+From Thursday's Maghrib to Friday's, a 16dp section card sits between the next prayer and the schedule: a 38dp Cypress Mist icon tile with a book, "Sunnah Hari Jumat" (11sp bold, Brass Ink) over "Baca Surah Al-Kahfi (QS. 18)" (14sp semibold), and a cypress arrow. The whole card opens Surah Al-Kahfi. It stays for the whole window. On shorter phones it pushes the last row below the fold, so the schedule scrolls on those days.
+
+### Reminder Hint
+The schedule has no header. While every reminder is still at its default, "Ketuk lonceng untuk berganti: adzan, getar, mati." in 12sp Stone sits above the rows. After the first change the undo snackbar has taught it, so it goes.
+
 ### Buttons
 - **Shape:** 10dp radius, 10dp vertical padding, Label type with a 16dp leading icon.
 - **Filled** (Gunakan Lokasi Saya): full-width cypress fill with a leading 18dp icon. Only for a setup action the schedule depends on, at most one per screen. While working, it is disabled with a 16dp spinner and progress copy ("Mencari lokasi…").
 - **Stop** (Hentikan): Stop Rose fill. The one destructive-coloured control. On Setelan it is a 48dp square icon button.
 
-Setelan's own buttons are described under Setelan Siaga below.
+Setelan's own controls are described under Setelan Rete below.
 
 ### Cards / Sections
 - **Corner Style:** 16dp (section cards on Jadwal).
 - **Background:** Paper / Pine Surface, 1dp hairline, no shadow.
 - **Internal Padding:** 16–18dp, with hairline dividers at 50–60% between items.
 
-### Setelan Siaga (signature)
-Setelan answers one question first: will the adzan be on time? It lives in a mosque-carpet world of its own: the carpet carries the verdict, ivory paper carries the controls.
-- **Palette:** the page is Carpet Paper (`#F6F1E7`; dark `#140C0D`) with Carpet Ink and Carpet Mute text (`Color.kt`). The accent is Carpet Red in light mode and Carpet Gold in dark mode (selected icons on gold use Carpet On Gold). Dividers are ink at 14%.
-- **Verdict hero:** full-width carpet (`carpetColor`, darkened in dark mode) with the prayer-arch motif in ivory at 14%, clipped to the hero. Headline 30sp/36 ExtraBold: "Adzan siap tepat waktu", or "{n} izin belum aktif" with n in gold. One line of reason in ivory 78%. Below, the two permissions (Notifikasi, Alarm tepat waktu) as 52dp rows under ivory 18% hairlines: a 20dp check in ivory 70% and "Aktif" when granted; a gold error icon, a one-line hint and an ivory pill "Aktifkan" (carpet text) when missing.
-- **Section titles:** 20sp/28 bold ink, 24dp above, marked as headings. No uppercase overlines.
-- **Audio rows:** 64dp; a 40dp tile (accent at 12%, 10dp corners) with the icon (sunrise for Subuh, note for Dzuhur–Isya), the prayers it covers in 12sp Mute, the file name in 15sp semibold on one line, an optional 48dp restore button, and a "Ganti" text button in the accent.
-- **Volume:** the same tile, a Material slider in the accent, and the percentage in 15sp bold tabular. Two-way sync with the system alarm volume is unchanged.
-- **Tests:** three outlined 48dp buttons (Reguler, Subuh, Getar) on Carpet Card with accent icons, and the 48dp Stop button.
-- **Reminder modes:** one 64dp row per prayer: name 17sp bold (Mute when off) over the mode label, and a segmented group on ink 6% (12dp corners, 3dp padding) of three 48dp icon toggles (adzan, getar, nonaktif). The selected one fills with the accent. Each toggle is a radio button labelled "Pengingat {waktu}: {mode}".
+### Setelan Rete (signature)
+Setelan is the astrolabe read as a clock. The five prayers sit on a 24-hour dial at their real times, and the dial is also the reminder control. It uses the app scheme and Jadwal's sky, like Kiblat; there is no palette of its own.
+- **Sky:** the next prayer's sky (`prayerSkyColors`) fading to the background by 300dp, under the status bar, scrolling with the page. Secondary text is Sky Stone in light mode.
+- **Header:** "Setelan" 24sp/32 bold (a heading) over "{n} dari 5 pengingat aktif" in 14sp medium Stone. Vibrate counts as active.
+- **Dial:** full width inside a 16dp gutter, square. It is drawn on a 328-unit square and scales from there (`DialUnits` in `SettingsScreen.kt`). 12:00 is at the top, midnight at the bottom, clockwise (`hourAngle`).
+  - Plate: rings every 28 units from 56 to 140 and hour lines every 15° from 35 to 146, 1dp, body colour at 25%. Outer circle, 1dp, body at 45%.
+  - Rim: a tick every quarter hour (157–163), longer every hour (152–163), body at 60%; brass 2dp marks at 00, 06, 12 and 18.
+  - Alidade: a 2dp brass rule from the hub (36) toward the next prayer (114), fading toward the hub. Hidden while Terbit is next.
+  - Hub: a 60-unit disc with a 7-unit halo of the body colour at 14%. Primary with a check when both permissions are on; Brass with the missing count (24sp bold, tabular) otherwise. Colour eases over 300ms. Silent to screen readers; the verdict below carries it.
+  - Markers: on radius 134, a 48dp touch target holding a 34dp mode disc with an 18dp icon. Adzan: primary fill, bell. Getar: `secondaryContainer`, primary vibrate icon. Mati: background fill, 1dp outline, Stone bell-off. Colours cross over 150ms. The next prayer wears a 1.5dp brass ring 2dp clear of its disc. A tap cycles adzan, getar, mati (`ReminderMode.next`); the label reads "Pengingat {waktu} {jam}: {mode}".
+  - Labels: on radius 88, centred, the name in 12sp semibold (Stone when off) over the time in 11sp tabular (bold Brass for the next prayer).
+  - Caption under the dial: "Ketuk waktu untuk berganti: adzan, getar, mati." 12sp Stone, centred.
+- **Verdict:** 24dp below, "Adzan siap tepat waktu" or "{n} izin belum aktif" in 16sp/24 semibold (a heading), one line of reason in 13sp Stone. Then the two permissions as 52dp rows under outline-70% hairlines: Stone check and "Aktif" when granted; a Brass error icon, a 12sp hint and a primary pill "Aktifkan" when missing.
+- **Suara:** a 16sp/24 semibold heading 32dp above. "Volume alarm adzan" in Label Stone with the percentage as a 26sp bold tabular readout. The volume is a graduated rule (a tick every 5%, a long one every 25%), a 2dp primary level and a 3dp × 28dp brass index; an invisible Material slider on top takes the input and the accessibility. Two-way sync with the system alarm volume is unchanged.
+- **Tests:** four 72dp keys spaced across the row: a 48dp round button (Paper with a 1dp outline and a primary icon; Stop Rose for Hentikan) over a 12sp Stone label.
+- **Audio rows:** 56dp under outline-70% hairlines: the prayers it covers in Label Stone over the file name in 14sp semibold on one line, an optional 48dp restore button and a primary "Ganti".
 
 ### Location Link
 Borderless: a 15dp cypress pin, the location name in Label on one line with an ellipsis, and a 15dp Stone refresh icon that becomes a 12dp spinner while updating. The whole row is a 48dp touch target. It shares a `FlowRow` with the date (Hijri overline in gold, then the date in 14sp medium Stone), so it wraps onto its own line when the two don't fit, for example with a long place name or large text.
@@ -345,16 +384,56 @@ Material snackbar on Cypress Night (`inverseSurface`), with cream text and the a
 A newer message replaces the one on screen. Messages without an action get a dismiss button.
 
 ### Navigation
-Material 3 navigation bar on a Paper surface with a hairline above. Selected items use a cypress icon and label (label bold) and a Cypress Mist indicator. Unselected items are Stone.
+A custom bar (`AppNavigationBar` in `MainActivity.kt`), 68dp plus the system navigation inset, with a 1dp hairline above and no tonal elevation. Jadwal (clock), Kiblat (compass), Al-Quran (book), Setelan (gear). Labels in Label type under the icons, always shown.
+- **Astrolabe scale (signature).** The top of the bar is a graduated scale, like the rim of an astrolabe: a 1dp × 4dp tick every 9dp in the unselected colour at 30%, and a 1dp × 7dp tick at the centre of each destination at 55%. A pointer in the accent, a 36dp × 2dp bar on the hairline with a 10dp × 6dp arrowhead below it, marks the selected tab and travels the scale over 300ms with emphasized easing, in step with the page slide. Drawn in the draw phase only. It reads the astrolabe plate on Jadwal down into the bar.
+- **Palette follows the page.** Jadwal, Kiblat and Setelan use the app scheme: Paper surface, primary pointer, icon and label, Stone or Sage when unselected and for the scale. Al-Quran uses `quranColorScheme`. Colours move with the incoming page (90ms delay, 210ms).
+- **Icons:** outlined when unselected, filled when selected (150ms crossfade). Labels keep one weight in both states, so they never change width.
+- **Tap feedback:** every tap, reselects included, settles the icon from 90% scale with a slight overshoot (spring, damping 0.8). Kiblat's needle swings 45° onto its line and Setelan's gear turns a quarter as they settle. There is no ripple; the settle is the answer.
+- **Hidden in the reader.** While a surah is open the bar slides away (300ms in, 200ms out, both emphasized) and the reader is full screen; its back button returns to the list. The reader pads only for the system navigation bar, so the bar slides over it and the content never jumps.
+- **Missing-permission dot:** grows from 90% and fades over 150ms.
+- **Reselect:** Setelan scrolls back to the dial.
+- **Screen reader:** each item is a tab in a selectable group, labelled with its name.
+- **Back:** from Kiblat, Al-Quran or Setelan returns to Jadwal (the Quran reader closes its surah first). Back on Jadwal leaves the app.
+- **Missing permission:** a 6dp badge in `secondary` (Brass / Amber) on Setelan while notifications or exact alarms are off; the item reads "Setelan, {n} izin belum aktif". Hidden on first run, while the location card is the call to action. Re-checked on every resume.
+- **Tab change:** Material shared axis along the bar. Moving right, the new page enters from the right and the old one leaves to the left; moving left (Back included), the reverse. Both slide a fifth of the width over 300ms with emphasized easing; the old page fades out in 90ms, the new one fades in over the next 210ms. The system's "Remove animations" setting turns it, and the icon motion, into a cut.
+
+### Launch
+The app opens straight onto Jadwal's own ground, never a white window.
+- **Splash** (`Theme.MyPrayer.Starting`, androidx core-splashscreen): the page background (Warm Limestone / Obsidian Night) with the theme hub as the mark: a 56dp primary disc, an 8dp halo of the body colour at 14% and a 1dp ring at 30% (`drawable/splash_mark.xml`, colours in `values/` and `values-night/splash.xml`). On Android 12+ the app sets `UiModeManager.setApplicationNightMode` from the theme hub, so the splash follows Terang/Gelap rather than the phone; the manifest handles `uiMode`, so this never recreates the activity. The window behind Compose has the same background.
+- **Hold:** the splash stays until DataStore has the theme and the first schedule exists (capped at 1.5s), so neither a blank frame nor the spinner shows.
+- **Exit:** the splash fades in 160ms with a strong ease-out (0.23, 1, 0.32, 1), so the schedule shows from the first frames; the mark shrinks to 80% as the splash's fade carries it.
+- **Cascade:** underneath, Jadwal settles in from the top: header, location card (first run), next prayer, the Friday card (Thursday night and Friday), the reminder hint, then the six rows. Each block fades in over 220ms (emphasized decelerate) at its own start (0, 30, 50, 70, 80, 88, 94, 98, 100, 100ms; `ui/theme/LaunchEntrance.kt`). The gaps shrink down the page so it reads as one wave. The next prayer, the lead, rises 12dp; everything else rises 6dp. The sky, plate and navigation bar arrive with the splash fade. About 320ms in all.
+- Plays only on a fresh launch (no saved state); a rotation or restored process opens settled. "Remove animations" makes it a cut.
+
+### Quran Reader (signature)
+A quiet reading column on the page background, no cards. A compact bar (back, then the surah name and "Ayat {n} dari {total}" once the opening scrolls away, then a "Tampilan bacaan" button) with a 2dp progress line in primary along its hairline.
+- **Opening:** the surah's Arabic name in `tertiary` (cypress by day, amber at night), the Latin name as a heading, meta in muted, then a tonal "Dengarkan murottal" button (40dp, 10dp radius, `secondaryContainer`, headphones icon; "Murottal diputar" while playing, when a tap returns to the recited ayah), then the basmalah under a hairline.
+- **Ayah:** Arabic in the Quran font at the reader's size (26/30/34/38sp, default 30; line height 2.15em) ending in the ۝ medallion with Arabic-Indic digits in `tertiary`; the italic Latin line; the translation led by its number in muted semibold tabular figures. Ayahs are separated by hairlines. Tapping an ayah opens it (fill from `LocalQuranReadingColors`) and reveals "Putar dari sini" and "Simpan ayat".
+- **Murottal (signature):** recitation from equran.id's six qari, played ayah by ayah (`core/audio/MurottalPlayer.kt`, Media3), so the reader always knows which ayah is sounding.
+  - *Sapuan:* the recited ayah takes a 7% primary tint, and its Arabic rests dimmed (ink at 42% at night, 50% by day, easing in over 300ms). Full ink sweeps over it right to left along each line, line after line, with a 24dp soft edge, and reaches the medallion as the ayah ends. The sweep follows the ayah's audio clock (the API has no word timings) and is drawn as a mask in the draw phase only. Nothing else marks progress: no line under the ayah.
+  - *Follow:* each new ayah glides to 16dp under the bar. A drag stops following; while the recited ayah is out of view, an "Ikuti bacaan · ayat {n}" pill (the resume pill's form, a primary equalizer icon) floats above the dock, and the ayah back in view resumes following. The resume pill steps aside while the dock is up.
+  - *Dock:* takes the navigation bar's place and its motion (rises 250ms, leaves 200ms, emphasized), Paper / Quran surface with a 1dp hairline, running under the system navigation bar. Left, "Ayat {n} dari {total}" (14sp semibold tabular, a polite live region) over the qari's name with a chevron; the whole column opens the qari sheet. Then previous, a 44dp primary play disc in a 48dp target, next, and a muted close. Loading steps the disc to 86% inside a 1.5dp arc; failure reads "Gagal memutar. Periksa koneksi." with a retry icon; the end reads "Selesai · {surah}" with replay. Icons swap by fade and scale over 150ms.
+  - *Pilih qari:* a fully expanded Material sheet, six 56dp radio rows with a primary check; the choice persists and playback carries on from the same ayah.
+  - Closing the reader, opening another surah or leaving the app stops or pauses it (there is no background playback yet). The adzan takes transient audio focus, so a recitation pauses under it and resumes after.
+- **Resume:** a brass ribbon hangs from the resume ayah's hairline with "Lanjut dari sini"; on arrival it unrolls and the ayah glows once. While that ayah is below the reader, a "Lanjut ke ayat {n}" pill floats above the bottom edge. It steps aside while an ayah is open, so it never covers the save button.
+- **Tampilan sheet:** a Material bottom sheet titled "Tampilan bacaan": a "Teks Latin" switch and "Ukuran huruf Arab" as four segments that preview the size with a growing ع. Both persist in `QuranPreferences`.
+- **Navigation bar:** takes the Quran palette on this tab (see Navigation).
 
 ### Kiblat Tongkat Istiwa (signature)
 The phone is an upright stick (tongkat istiwa) on Home's astrolabe plate. On Rashdul Kiblat the sun stands over the Ka'bah, so a stick's shadow lies on the Qibla line; here the plate turns with the Qibla bearing and the phone faces the Qibla when the stick's shadow falls straight down its own line.
 - **Sky:** the same time-of-day sky as Jadwal (`prayerSkyColors` in `PrayerSky.kt`), fading to the background by 300dp. Secondary text uses Sky Stone in light mode.
-- **Plate (turns):** rings every 28dp and hour lines every 15°, 1dp, in the sky's body colour at 25%, centred on the stick, visible from 46dp to 230dp and gone by 340dp. On it: a hairline Qibla axis in brass fading toward the stick, the Ka'bah 196dp ahead (an 18dp Kaaba Black square with a brass band and outline, wrapped in Home's sun halos: brass 18% at +7dp, 8% at +15dp), and the shadow, a 190dp tapering wedge from the stick in ink at 30% (20% dark) that fades out.
+- **Plate (turns):** rings every 28dp and hour lines every 15°, 1dp, in the sky's body colour at 25%, centred on the stick, visible from 46dp to 230dp and gone by 340dp. On it: a hairline Qibla axis in brass fading toward the stick, the Ka'bah 196dp ahead (an 18dp Kaaba Black square with a brass band and outline, wrapped in Home's sun halos: brass 18% at +7dp, 8% at +15dp), and the shadow, a 190dp tapering wedge from the stick in ink at 46% (34% dark) that holds its tone for half its length, then fades. The copy names the shadow as the target, so after the Ka'bah it is the strongest mark on the plate.
 - **Fixed:** the phone's line, a 1.5dp dashed (6/6) cypress line at 55%, from 76dp to 476dp below the status bar, with a 12x9dp front marker above it; the stick, a 16dp paper disc with a 2dp ink ring, a 6dp mark-colour centre and a 14dp halo at 18%.
-- **Header:** the location (15dp cypress pin, name in Label) on the left and "Kiblat {bearing}°" on the right in 12sp semibold tabular, whose screen-reader label adds the 16-point direction.
-- **Guidance:** the degrees still to turn in Display (80sp bold tabular, shrinking to 40sp), then "putar ke **kanan** sampai bayang tongkat lurus" in 15sp medium with the direction in bold cypress; 32dp below, under a hairline at 60%, a 48dp row with "Arah HP {n}°" and "Δ {n,n}°". The degree and line are one polite live region.
-- **States:** within ±3° the line turns solid brass, the front marker, halo and centre turn brass, the number becomes "Lurus" and the line "Bayangan lurus, menghadap kiblat" with a brass check. The phone gives a long-press haptic on lock.
+- **Header:** Home's location link (pin, name, refresh; a 48dp button that updates the location) on the left and "Kiblat {bearing}°" on the right in 12sp semibold tabular, whose screen-reader label adds the 16-point direction.
+- **Guidance:** the degrees still to turn in Display (80sp bold tabular, shrinking to 40sp), then "putar ke **kanan** sampai bayangan tongkat jatuh di garis" in 15sp medium with the direction in bold cypress; 32dp below, under a hairline at 60%, a 48dp footer slot that holds "Arah HP {n}°" or one of the notes below. The degree and line are one polite live region.
+- **States:** within ±3° the line turns solid brass, the front marker, halo and centre turn brass, the number becomes "Lurus" and the line "Bayangan di garis, menghadap kiblat" with a brass check. The phone gives a long-press haptic on lock. The lock lets go only past 5°, so sensor noise at the edge never flickers or buzzes twice. The degrees, "Arah HP" and the lock all read the plate's smoothed heading, so the numbers never run ahead of the picture.
+  - **Tilted** (the screen more than 45° from flat, cleared back within 35°): the footer slot reads "**Letakkan HP mendatar,** layar menghadap ke atas. Arah kompas goyah saat HP berdiri." with a cypress phone icon, in the same note form as calibration. The note slot's order is no compass, calibration, tilt, default location, then "Arah HP".
+  - **Default location** (the location was never set): the footer row reads "Arah ini masih untuk {kota}." with a cypress pin and a bold cypress "Gunakan lokasi saya"; the whole row is a 48dp button that runs the same location request as Jadwal. Calibration takes the row first.
+  - **Waiting** (no heading yet): the plate rests with the Ka'bah ahead, the phone's line and marker are hidden, the hero is "—" in muted and the sub-line "Membaca kompas…". The plate turns into place on the first reading.
+  - **Calibrating** (magnetometer accuracy below medium): guidance still runs, but the lock, brass and haptic are withheld. The footer row becomes a cypress compass icon and "**Kompas belum akurat.** Gerakkan HP membentuk angka 8 sampai pesan ini hilang." in 14sp, as its own polite live region.
+  - **No compass** (no magnetometer, or no heading within 4s): the plate stands still as a Rashdul Kiblat diagram (no phone line). The hero is the bearing in whole degrees, the sub-line "dari utara, ke arah {arah}", and the footer names the next Rashdul Kiblat in local time (27/28 May 09:18 UTC, 15/16 July 09:27 UTC) and how to read the shadow. Where the sun stands below 5° at that moment (eastern Indonesia), the footer points to the nearest mosque instead. Copy on Kiblat addresses the user as Anda, like the rest of the app.
+- **Sensors:** fused rotation vector, then geomagnetic rotation vector, then accelerometer plus magnetometer. The magnetometer's accuracy is the calibration signal on every path.
+- **Screen reader:** the guidance is one polite live region whose text changes only on meaningful steps (turn direction, about 10° steps, "hampir lurus" under 10°, the lock), never on every sensor tick.
 - **Motion:** the heading is unwrapped (never spins the long way past north) and follows a no-bounce, low-stiffness spring; the sky and body colours ease over 800ms; the plate is drawn in the draw phase only, so rotation never recomposes.
 
 ## Do's and Don'ts
@@ -373,7 +452,7 @@ The phone is an upright stick (tongkat istiwa) on Home's astrolabe plate. On Ras
 - **Don't** enable Dynamic Color.
 - **Don't** add drop shadows beyond the next-prayer row's 2dp lift (The Flat Sanctuary Rule).
 - **Don't** fill large areas with gold, or use gold for anything other than moments, alignment, and the missing-permission warning.
-- **Don't** hard-code hex values in screens. Colours live in `Color.kt`, including the Setelan carpet tokens.
+- **Don't** hard-code hex values in screens. Colours live in `Color.kt`.
 - **Don't** reintroduce unused palettes in `Color.kt`. It holds only the tokens the two schemes use.
 - **Don't** hard-code a time-zone label or compass direction. Derive WIB/WITA/WIT from the device offset, and the direction from the bearing.
 - **Don't** stack uppercase overlines or use control-panel wording where a gentle label will do (The Overline Budget Rule).

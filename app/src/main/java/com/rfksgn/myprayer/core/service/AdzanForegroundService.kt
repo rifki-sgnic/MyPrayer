@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -37,6 +38,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class AdzanForegroundService : Service() {
 
     private var mediaPlayer: MediaPlayer? = null
+    private var focusRequest: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var serviceJob: Job? = null
@@ -245,7 +247,7 @@ class AdzanForegroundService : Service() {
                 // Volume sepenuhnya mengikuti hardware STREAM_ALARM sehingga 100% sinkron dengan sistem HP!
                 setVolume(1.0f, 1.0f)
                 isLooping = false
-                setOnPreparedListener { it.start() }
+                setOnPreparedListener { requestTransientFocus(); it.start() }
                 setOnCompletionListener { stopAdzanAndService() }
                 prepareAsync()
             }
@@ -254,6 +256,23 @@ class AdzanForegroundService : Service() {
             e.printStackTrace()
             false
         }
+    }
+
+    /**
+     * Asks other audio (the Quran murottal, music) to pause while the adzan sounds; they resume once it is abandoned.
+     * The adzan plays whatever the answer: focus is a courtesy to other players, never a gate on the adzan.
+     */
+    private fun requestTransientFocus() {
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .build()
+        runCatching { (getSystemService(AUDIO_SERVICE) as AudioManager).requestAudioFocus(request) }
+        focusRequest = request
     }
 
     // Pemanggilan langsung R.raw.adzan_subuh & R.raw.adzan yang pasti akurat
@@ -291,6 +310,8 @@ class AdzanForegroundService : Service() {
             }
         }
         mediaPlayer = null
+        focusRequest?.let { request -> runCatching { (getSystemService(AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(request) } }
+        focusRequest = null
 
         runCatching { vibrator?.cancel() }
         vibrator = null

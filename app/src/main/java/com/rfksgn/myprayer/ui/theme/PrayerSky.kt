@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
@@ -50,16 +52,22 @@ val SkyStone = Color(0xFF5F5C55)
 
 /**
  * Paints the page background, a sky tint fading out by 300dp, and an astrolabe plate (altitude rings every
- * 28dp, hour lines every 15°) centred off-screen top right, with a marker where the sun or moon stands.
+ * 28dp, hour lines every 15°) centred top right on the theme hub ([hubCenterY] from the top, 44dp in from the
+ * right edge) with a soft halo where the hub disc sits, and a marker where the sun or moon stands.
  * Apply after verticalScroll so it scrolls with the content.
  */
 @Composable
-fun Modifier.prayerSky(nextPrayer: String): Modifier {
+fun Modifier.prayerSky(nextPrayer: String, hubCenterY: Dp): Modifier {
     val background = MaterialTheme.colorScheme.background
-    val target = prayerSky(nextPrayer, dark = background.luminance() < 0.5f)
+    val dark = background.luminance() < 0.5f
+    val target = prayerSky(nextPrayer, dark)
     val spec = tween<Float>(800)
-    val sky by animateColorAsState(target.sky, tween(800), label = "sky")
-    val body by animateColorAsState(target.body, tween(800), label = "body")
+    // Keyed on the theme: a theme flip snaps the sky with the background; only a new prayer fades it
+    val (skyState, bodyState) = key(dark) {
+        animateColorAsState(target.sky, tween(800), label = "sky") to animateColorAsState(target.body, tween(800), label = "body")
+    }
+    val sky by skyState
+    val body by bodyState
     val sunX by animateFloatAsState(target.sunX, spec, label = "sunX")
     val sunUp by animateFloatAsState(target.sunUp, spec, label = "sunUp")
 
@@ -71,7 +79,7 @@ fun Modifier.prayerSky(nextPrayer: String): Modifier {
         )
 
         // The plate fades in from 40dp, holds to 220dp, and is gone by 360dp from its centre
-        val center = Offset(size.width - 60.dp.toPx(), 80.dp.toPx())
+        val center = Offset(size.width - 44.dp.toPx(), hubCenterY.toPx())
         val reach = 360.dp.toPx()
         val line = body.copy(alpha = 0.25f)
         val mask = Brush.radialGradient(
@@ -99,6 +107,8 @@ fun Modifier.prayerSky(nextPrayer: String): Modifier {
                 strokeWidth = hairline
             )
         }
+        // The hub's halo: 6dp of the body colour around its 40dp disc
+        drawCircle(body.copy(alpha = 0.14f), radius = 26.dp.toPx(), center = center)
 
         // Sun or moon: a 12dp disc with two soft halos. It travels in the free band between the header
         // and the prayer name (160dp at the horizon, 128dp at the zenith) so it never shows through the text
