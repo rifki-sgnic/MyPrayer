@@ -80,4 +80,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
 
+    // Murottal playback
+    implementation(libs.androidx.media3.exoplayer)
+
 }

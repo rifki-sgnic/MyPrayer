@@ -121,6 +121,7 @@ import com.rfksgn.myprayer.presentation.home.HomeViewModel
 import com.rfksgn.myprayer.presentation.qibla.QiblaScreen
 import com.rfksgn.myprayer.presentation.quran.QuranScreen
 import com.rfksgn.myprayer.presentation.quran.QuranViewModel
+import com.rfksgn.myprayer.core.audio.MurottalPlayer
 import com.rfksgn.myprayer.presentation.settings.SettingsScreen
 import com.rfksgn.myprayer.ui.theme.MyPrayerTheme
 import com.rfksgn.myprayer.ui.theme.QuranTheme
@@ -210,11 +211,12 @@ class MainActivity : ComponentActivity() {
                     factory = object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")
                         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                            return QuranViewModel(quranRepository, quranPrefs) as T
+                            return QuranViewModel(quranRepository, quranPrefs, MurottalPlayer(applicationContext)) as T
                         }
                     }
                 )
                 val quranUiState by quranViewModel.uiState.collectAsState()
+                val murottalState by quranViewModel.murottalState.collectAsState()
 
                 val uiState by viewModel.uiState.collectAsState()
                 val scheduleReady = uiState.schedule != null
@@ -411,6 +413,14 @@ class MainActivity : ComponentActivity() {
                             onToggleWiridDone = quranViewModel::toggleWiridDone,
                             onToggleWiridActive = quranViewModel::toggleWiridActive,
                             onStartNewKhatam = quranViewModel::startNewKhatam,
+                            murottal = murottalState,
+                            murottalProgress = quranViewModel::murottalProgress,
+                            onPlayMurottal = quranViewModel::playMurottal,
+                            onToggleMurottal = quranViewModel::toggleMurottal,
+                            onSkipMurottal = quranViewModel::skipMurottal,
+                            onPauseMurottal = quranViewModel::pauseMurottal,
+                            onStopMurottal = quranViewModel::stopMurottal,
+                            onSelectQari = quranViewModel::selectQari,
                             schedule = uiState.schedule,
                             // Each side of the list/reader transition picks its own padding from this
                             contentPadding = innerPadding
@@ -455,7 +465,7 @@ class MainActivity : ComponentActivity() {
  * that swings the icon out and lets it settle back (Kiblat's needle). Every icon also dips in size.
  */
 // Material 3 emphasized easing: quick start, long gentle settle
-private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+internal val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 private class NavTab(val label: String, val outlined: ImageVector, val filled: ImageVector, val turn: Float = 0f, val kick: Float = 0f)
 

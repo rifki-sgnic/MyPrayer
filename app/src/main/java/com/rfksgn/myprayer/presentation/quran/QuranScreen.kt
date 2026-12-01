@@ -84,7 +84,39 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.rfksgn.myprayer.EmphasizedEasing
+import com.rfksgn.myprayer.core.audio.MurottalState
+import com.rfksgn.myprayer.core.audio.MurottalStatus
+import com.rfksgn.myprayer.core.audio.Qari
 import com.rfksgn.myprayer.core.database.AyahEntity
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.rfksgn.myprayer.core.database.SurahEntity
 import com.rfksgn.myprayer.domain.model.PrayerSchedule
 import com.rfksgn.myprayer.domain.model.Wirid
@@ -165,6 +197,14 @@ fun QuranScreen(
     onToggleWiridDone: (Wirid) -> Unit,
     onToggleWiridActive: (Wirid) -> Unit,
     onStartNewKhatam: () -> Unit,
+    murottal: MurottalState,
+    murottalProgress: () -> Float,
+    onPlayMurottal: (Int) -> Unit,
+    onToggleMurottal: () -> Unit,
+    onSkipMurottal: (Int) -> Unit,
+    onPauseMurottal: () -> Unit,
+    onStopMurottal: () -> Unit,
+    onSelectQari: (Qari) -> Unit,
     // Today's prayer times, for "Terakhir dibaca, ba'da Maghrib tadi"; null until the schedule is ready
     schedule: PrayerSchedule?,
     // The list pads for the bars; the reader pads only the top and the system nav bar, so the app bar
@@ -237,9 +277,18 @@ fun QuranScreen(
                     val surah = uiState.activeSurah
                     if (surah != null) onMarkLastRead(surah, ayahNum)
                 },
-                modifier = Modifier
-                    .padding(top = contentPadding.calculateTopPadding())
-                    .navigationBarsPadding()
+                // Only the open surah's recitation reaches its reader
+                murottal = if (murottal.surahNumber == uiState.activeSurah?.number) murottal else MurottalState(),
+                qari = uiState.qari,
+                murottalProgress = murottalProgress,
+                onPlayMurottal = onPlayMurottal,
+                onToggleMurottal = onToggleMurottal,
+                onSkipMurottal = onSkipMurottal,
+                onPauseMurottal = onPauseMurottal,
+                onStopMurottal = onStopMurottal,
+                onSelectQari = onSelectQari,
+                // The system nav bar is padded inside, so the murottal dock can run under it
+                modifier = Modifier.padding(top = contentPadding.calculateTopPadding())
             )
         } else {
             QuranHome(
@@ -345,6 +394,15 @@ private fun SurahReaderView(
     onSetArabicSize: (Int) -> Unit,
     onToggleBookmark: (AyahEntity) -> Unit,
     onMarkLastRead: (Int) -> Unit,
+    murottal: MurottalState,
+    qari: Qari,
+    murottalProgress: () -> Float,
+    onPlayMurottal: (Int) -> Unit,
+    onToggleMurottal: () -> Unit,
+    onSkipMurottal: (Int) -> Unit,
+    onPauseMurottal: () -> Unit,
+    onStopMurottal: () -> Unit,
+    onSelectQari: (Qari) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -410,6 +468,42 @@ private fun SurahReaderView(
     val readingAyah by remember { derivedStateOf { listState.readingItem()?.index ?: 1 } }
 
     var jumping by remember { mutableStateOf(false) }
+
+    // ---- Murottal ----
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockShown = murottal.surahNumber != 0
+    val recitingAyah = murottal.recitingAyah
+    var showQari by remember { mutableStateOf(false) }
+    // The reader follows the recitation until a hand moves the page; the recited ayah back in view resumes it
+    var follow by remember(surah?.number) { mutableStateOf(true) }
+    val play: (Int) -> Unit = { n -> follow = true; onPlayMurottal(n) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) follow = false }
+    }
+    val dockPx = with(LocalDensity.current) { (DockHeight + navInset).toPx() }
+    val topClearPx = with(LocalDensity.current) { 40.dp.toPx() }
+    val currentRecitingAyah by rememberUpdatedState(recitingAyah)
+    val recitingVisible by remember(dockPx, topClearPx) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.index == currentRecitingAyah } ?: return@derivedStateOf false
+            item.offset + item.size > info.viewportStartOffset + topClearPx && item.offset < info.viewportEndOffset - dockPx
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { recitingVisible && !listState.isScrollInProgress }.collect { if (it) follow = true }
+    }
+    LaunchedEffect(recitingAyah, hasScrolledToInitial) {
+        if (recitingAyah > 0 && follow && hasScrolledToInitial) listState.animateScrollToItem(recitingAyah, -landingGapPx)
+    }
+    // The fill is read every frame in the draw phase only, so playback never recomposes the page
+    val fill = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(recitingAyah, murottal.status) {
+        fill.floatValue = murottalProgress()
+        if (murottal.isActive) while (true) withFrameMillis { fill.floatValue = murottalProgress() }
+    }
+    // No playback service yet: leaving the app pauses the recitation rather than leaving it unstoppable
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onPauseMurottal() }
 
     // Offer the way back only while the resume ayah is still ahead of (below) the reader
     val peekPx = with(LocalDensity.current) { 40.dp.toPx() }
@@ -556,6 +650,7 @@ private fun SurahReaderView(
         } else Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
+                contentPadding = PaddingValues(bottom = navInset + if (dockShown) DockHeight else 0.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -569,7 +664,16 @@ private fun SurahReaderView(
                         surah = surah,
                         targetSurahNumber = targetSurahNumber,
                         showBasmalah = surah != null && surah.number != 1 && surah.number != 9,
-                        basmalahStyle = basmalahStyle
+                        basmalahStyle = basmalahStyle,
+                        listening = murottal.isActive,
+                        onListen = if (ayahs.isEmpty()) null else {
+                            {
+                                if (murottal.isActive) {
+                                    follow = true
+                                    scope.launch { listState.animateScrollToItem(recitingAyah, -landingGapPx) }
+                                } else play(1)
+                            }
+                        }
                     )
                 }
 
@@ -585,8 +689,10 @@ private fun SurahReaderView(
                         isResumePoint = ayah.ayahNumber == resumeAyah && resumeAyah > 1,
                         arrival = if (ayah.ayahNumber == resumeAyah) arrival else 0,
                         isOpen = openAyahId == ayah.id,
+                        recitation = if (ayah.ayahNumber == recitingAyah) fill else null,
                         onClick = { openAyahId = if (openAyahId == ayah.id) null else ayah.id },
-                        onToggleBookmark = { onToggleBookmark(ayah) }
+                        onToggleBookmark = { onToggleBookmark(ayah) },
+                        onPlayFromHere = { openAyahId = null; play(ayah.ayahNumber) }
                     )
                 }
 
@@ -603,12 +709,12 @@ private fun SurahReaderView(
 
             androidx.compose.animation.AnimatedVisibility(
                 // Steps aside while an ayah is open, so it never covers that ayah's save button
-                visible = resumeAhead && openAyahId == null,
+                visible = resumeAhead && openAyahId == null && !dockShown,
                 enter = slideInVertically(tween(250, easing = EaseOutExpo)) { it / 2 } + fadeIn(tween(200)),
                 exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(180)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = 16.dp + navInset)
             ) {
                 ResumeJumpPill(
                     ayahNumber = resumeAyah,
@@ -637,7 +743,52 @@ private fun SurahReaderView(
                     }
                 )
             }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = dockShown && !follow && !recitingVisible && murottal.status != MurottalStatus.Ended && openAyahId == null,
+                enter = slideInVertically(tween(250, easing = EaseOutExpo)) { it / 2 } + fadeIn(tween(200)),
+                exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = DockHeight + navInset + 16.dp)
+            ) {
+                ReaderPill(
+                    text = "Ikuti bacaan · ayat ${murottal.ayahNumber}",
+                    leading = {
+                        Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    },
+                    onClick = {
+                        follow = true
+                        scope.launch { listState.animateScrollToItem(recitingAyah, -landingGapPx) }
+                    }
+                )
+            }
+
+            // Rises where the navigation bar slid away, on the bar's own curve and timing
+            androidx.compose.animation.AnimatedVisibility(
+                visible = dockShown,
+                enter = slideInVertically(tween(250, easing = EmphasizedEasing)) { it },
+                exit = slideOutVertically(tween(200, easing = EmphasizedEasing)) { it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                // Holds the last playing state through the exit, so the dock never shows an empty surah as it leaves
+                val shown = remember { mutableStateOf(murottal) }
+                if (murottal.surahNumber != 0) shown.value = murottal
+                MurottalDock(
+                    state = shown.value,
+                    surahName = surah?.nameLatin.orEmpty(),
+                    qari = qari,
+                    onToggle = onToggleMurottal,
+                    onSkip = { follow = true; onSkipMurottal(it) },
+                    onStop = onStopMurottal,
+                    onPickQari = { showQari = true }
+                )
+            }
         }
+    }
+
+    if (showQari) {
+        QariSheet(current = qari, onSelect = onSelectQari, onDismiss = { showQari = false })
     }
 }
 
@@ -668,6 +819,21 @@ internal fun DrawScope.drawRibbon(color: Color, left: Float, width: Float, heigh
 @Composable
 private fun ResumeJumpPill(ayahNumber: Int, onClick: () -> Unit) {
     val brass = MaterialTheme.colorScheme.secondary
+    ReaderPill(
+        text = "Lanjut ke ayat $ayahNumber",
+        leading = {
+            Canvas(modifier = Modifier.size(width = 8.dp, height = 14.dp)) {
+                drawRibbon(brass, 0f, size.width, size.height, 0.74f)
+            }
+        },
+        trailing = Icons.Default.ArrowDownward,
+        onClick = onClick
+    )
+}
+
+/** The reader's floating way back: to the resume ayah, or to the ayah being recited. */
+@Composable
+private fun ReaderPill(text: String, leading: @Composable () -> Unit, onClick: () -> Unit, trailing: ImageVector? = null) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
@@ -682,20 +848,20 @@ private fun ResumeJumpPill(ayahNumber: Int, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Canvas(modifier = Modifier.size(width = 8.dp, height = 14.dp)) {
-                drawRibbon(brass, 0f, size.width, size.height, 0.74f)
-            }
+            leading()
             Text(
-                text = "Lanjut ke ayat $ayahNumber",
+                text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Icon(
-                imageVector = Icons.Default.ArrowDownward,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
+            if (trailing != null) {
+                Icon(
+                    imageVector = trailing,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -735,18 +901,7 @@ private fun ReadingSettingsSheet(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        // The sheet is its own window and sets its bar icons only when it opens; the palette flipping
-        // while it is open (Isya arriving, phone dark mode) must flip them too, or the system buttons vanish against the sheet
-        val sheetView = LocalView.current
-        val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        SideEffect {
-            (sheetView.parent as? DialogWindowProvider)?.window?.let { window ->
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = lightBars
-                    isAppearanceLightNavigationBars = lightBars
-                }
-            }
-        }
+        SheetBarIcons()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -814,7 +969,9 @@ private fun SurahOpening(
     surah: SurahEntity?,
     targetSurahNumber: Int,
     showBasmalah: Boolean,
-    basmalahStyle: TextStyle
+    basmalahStyle: TextStyle,
+    listening: Boolean,
+    onListen: (() -> Unit)?
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -845,6 +1002,29 @@ private fun SurahOpening(
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
+        if (onListen != null) {
+            Surface(
+                onClick = onListen,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(top = 18.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .padding(start = 14.dp, end = 18.dp)
+                ) {
+                    Icon(Icons.Default.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (listening) "Murottal diputar" else "Dengarkan murottal",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
         if (showBasmalah) {
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline,
@@ -868,8 +1048,11 @@ private fun AyahBlock(
     isResumePoint: Boolean,
     arrival: Int,
     isOpen: Boolean,
+    // The recited ayah's progress, 0 to 1; null for every other ayah
+    recitation: FloatState?,
     onClick: () -> Unit,
-    onToggleBookmark: () -> Unit
+    onToggleBookmark: () -> Unit,
+    onPlayFromHere: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -909,6 +1092,19 @@ private fun AyahBlock(
         targetValue = if (isOpen) reading.openFill else Color.Transparent,
         label = "ayahSelected"
     )
+    val recitingTint by animateColorAsState(
+        targetValue = if (recitation != null) primary.copy(alpha = 0.07f) else Color.Transparent,
+        animationSpec = tween(300, easing = EaseOutExpo),
+        label = "ayahReciting"
+    )
+    // Sapuan: the words not yet recited rest dimmed (a little less at night, where dim ivory still reads)
+    val night = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dim = animateFloatAsState(
+        targetValue = if (recitation != null) (if (night) 0.42f else 0.5f) else 1f,
+        animationSpec = tween(300, easing = EaseOutExpo),
+        label = "ayahDim"
+    )
+    val arabicLayout = remember { TextLayoutHolder() }
 
     val medallion = MaterialTheme.colorScheme.tertiary
     val arabic = remember(ayah.textArabic, ayah.ayahNumber, medallion) {
@@ -956,6 +1152,7 @@ private fun AyahBlock(
                 .fillMaxWidth()
                 .drawBehind {
                     drawRect(selectedTint)
+                    drawRect(recitingTint)
                     if (wash.value > 0f) drawRect(brass.copy(alpha = 0.16f * wash.value))
                 }
                 .clickable(
@@ -982,7 +1179,10 @@ private fun AyahBlock(
                 text = arabic,
                 style = arabicStyle,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth()
+                onTextLayout = { arabicLayout.value = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .recitationFill(arabicLayout, recitation, dim)
             )
 
             if (showLatin && ayah.textLatin.isNotBlank()) {
@@ -1008,11 +1208,21 @@ private fun AyahBlock(
                 exit = shrinkVertically(tween(200, easing = EaseOutExpo)) + fadeOut(tween(120))
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
                 ) {
+                    OutlinedButton(
+                        onClick = onPlayFromHere,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Putar dari sini")
+                    }
                     if (ayah.isBookmarked) {
                         Button(onClick = onToggleBookmark, shape = RoundedCornerShape(10.dp)) {
                             Icon(
@@ -1159,6 +1369,241 @@ private fun SurahFooterNavigation(
                 }
             } else {
                 Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private val DockHeight = 65.dp // 1dp hairline, 8dp, the 48dp controls, 8dp
+
+private class TextLayoutHolder { var value: TextLayoutResult? = null }
+
+/**
+ * Sapuan: the recited ayah's Arabic fills from dim to full ink as the qari reads it, right to left along each
+ * line and line after line, ending at the medallion. A mask over the text layer, one band per line; the
+ * fraction is read in the draw phase, so only this ayah redraws each frame.
+ * ponytail: the fill follows the ayah's audio clock, not word timestamps (equran.id has none), so it can run a
+ * little ahead of or behind a reciter who lengthens a word
+ */
+private fun Modifier.recitationFill(layout: TextLayoutHolder, progress: FloatState?, dim: State<Float>): Modifier =
+    drawWithContent {
+        val result = layout.value
+        // Not recited (or no longer): full ink, so an ayah that just finished never flashes dim on its way out
+        val p = progress?.floatValue ?: 1f
+        val d = dim.value
+        if (result == null || p >= 1f || d >= 0.999f) {
+            drawContent()
+            return@drawWithContent
+        }
+        val lines = result.lineCount
+        var total = 0f
+        for (i in 0 until lines) total += result.getLineRight(i) - result.getLineLeft(i)
+        var remaining = p * total
+        val feather = 24.dp.toPx()
+        val dimmed = Color.Black.copy(alpha = d)
+        drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+        drawContent()
+        for (i in 0 until lines) {
+            val left = result.getLineLeft(i)
+            val right = result.getLineRight(i)
+            val filled = remaining.coerceIn(0f, right - left)
+            remaining -= filled
+            val top = if (i == 0) 0f else result.getLineTop(i)
+            val bottom = if (i == lines - 1) size.height else result.getLineTop(i + 1)
+            val edge = right - filled
+            val brush = when {
+                filled >= right - left -> SolidColor(Color.Black)
+                filled <= 0f -> SolidColor(dimmed)
+                else -> Brush.horizontalGradient(listOf(dimmed, Color.Black), startX = edge - feather / 2, endX = edge + feather / 2)
+            }
+            drawRect(brush, topLeft = Offset(0f, top), size = Size(size.width, bottom - top), blendMode = BlendMode.DstIn)
+        }
+        drawContext.canvas.restore()
+    }
+
+@Composable
+private fun MurottalDock(
+    state: MurottalState,
+    surahName: String,
+    qari: Qari,
+    onToggle: () -> Unit,
+    onSkip: (Int) -> Unit,
+    onStop: () -> Unit,
+    onPickQari: () -> Unit
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClickLabel = "Pilih qari", onClick = onPickQari)
+                ) {
+                    val failed = state.status == MurottalStatus.Error
+                    val where = when (state.status) {
+                        MurottalStatus.Error -> "Gagal memutar. Periksa koneksi."
+                        MurottalStatus.Ended -> "Selesai · $surahName"
+                        else -> "Ayat ${state.ayahNumber} dari ${state.ayahCount}"
+                    }
+                    Text(
+                        text = where,
+                        style = ReaderMetaTextStyle,
+                        fontWeight = if (failed) FontWeight.Medium else FontWeight.SemiBold,
+                        color = if (failed) muted else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = qari.displayName,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                            color = muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+                    }
+                }
+                IconButton(onClick = { onSkip(-1) }, enabled = state.ayahNumber > 1) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Ayat sebelumnya")
+                }
+                MurottalPlayButton(state.status, onToggle)
+                IconButton(onClick = { onSkip(1) }, enabled = state.ayahNumber < state.ayahCount) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Ayat berikutnya")
+                }
+                IconButton(onClick = onStop) {
+                    Icon(Icons.Default.Close, contentDescription = "Hentikan murottal", tint = muted, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MurottalPlayButton(status: MurottalStatus, onClick: () -> Unit) {
+    val (icon, label) = when (status) {
+        MurottalStatus.Playing, MurottalStatus.Buffering -> Icons.Default.Pause to "Jeda"
+        MurottalStatus.Error -> Icons.Default.Refresh to "Coba lagi"
+        MurottalStatus.Ended -> Icons.Default.Replay to "Putar ulang"
+        else -> Icons.Default.PlayArrow to "Putar"
+    }
+    val buffering = status == MurottalStatus.Buffering
+    // While loading, the disc steps in and an arc runs round its rim; the icon stays put
+    val discScale by animateFloatAsState(if (buffering) 0.86f else 1f, tween(150, easing = EaseOutExpo), label = "discScale")
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+    ) {
+        if (buffering) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 1.5.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .graphicsLayer { scaleX = discScale; scaleY = discScale }
+                .background(MaterialTheme.colorScheme.primary, CircleShape)
+        ) {
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = {
+                    (fadeIn(tween(150)) + scaleIn(tween(150, easing = EaseOutExpo), initialScale = 0.6f)) togetherWith
+                            (fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.6f))
+                },
+                label = "playIcon"
+            ) { glyph ->
+                Icon(glyph, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QariSheet(current: Qari, onSelect: (Qari) -> Unit, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
+        SheetBarIcons()
+        Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 20.dp)) {
+            Text(
+                text = "Pilih qari",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .semantics { heading() }
+            )
+            Text(
+                text = "Bacaan berlanjut dari ayat yang sedang diputar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
+            )
+            Column(Modifier.selectableGroup()) {
+                Qari.entries.forEachIndexed { i, q ->
+                    val selected = q == current
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .selectable(selected = selected, role = Role.RadioButton) {
+                                onSelect(q)
+                                scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+                            }
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        Text(
+                            text = q.displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A sheet is its own window and sets its bar icons only when it opens; the palette flipping while it is open
+ * (Isya arriving, phone dark mode) must flip them too, or the system buttons vanish against the sheet.
+ */
+@Composable
+private fun SheetBarIcons() {
+    val sheetView = LocalView.current
+    val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    SideEffect {
+        (sheetView.parent as? DialogWindowProvider)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
             }
         }
     }

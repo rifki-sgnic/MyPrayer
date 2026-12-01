@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.rfksgn.myprayer.core.audio.Qari
 import com.rfksgn.myprayer.domain.model.QuranIndex
 import com.rfksgn.myprayer.domain.model.Wirid
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,7 @@ class QuranPreferences(private val context: Context) {
         private val LAST_READ_KHATAM_KEY = booleanPreferencesKey("last_read_in_khatam")
         private val SHOW_LATIN_KEY = booleanPreferencesKey("quran_show_latin")
         private val ARABIC_SIZE_KEY = intPreferencesKey("quran_arabic_size")
+        private val QARI_KEY = stringPreferencesKey("murottal_qari")
         private val KHATAM_POSITION_KEY = intPreferencesKey("khatam_position")
         private val KHATAM_ROUND_KEY = intPreferencesKey("khatam_round")
         private val KHATAM_DAY_KEY = longPreferencesKey("khatam_day")
@@ -100,6 +102,14 @@ class QuranPreferences(private val context: Context) {
                 if (g > (prefs[KHATAM_POSITION_KEY] ?: 0)) prefs[KHATAM_POSITION_KEY] = g
             }
         }
+    }
+
+    val qariFlow: Flow<Qari> = context.quranDataStore.data.map { prefs ->
+        Qari.entries.find { it.name == prefs[QARI_KEY] } ?: Qari.Default
+    }
+
+    suspend fun setQari(qari: Qari) {
+        context.quranDataStore.edit { it[QARI_KEY] = qari.name }
     }
 
     suspend fun setShowLatin(show: Boolean) {

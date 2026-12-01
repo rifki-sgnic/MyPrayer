@@ -2,6 +2,9 @@ package com.rfksgn.myprayer.presentation.quran
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rfksgn.myprayer.core.audio.MurottalPlayer
+import com.rfksgn.myprayer.core.audio.MurottalState
+import com.rfksgn.myprayer.core.audio.Qari
 import com.rfksgn.myprayer.core.database.AyahEntity
 import com.rfksgn.myprayer.core.database.SurahEntity
 import com.rfksgn.myprayer.data.local.LastReadQuran
@@ -43,6 +46,7 @@ data class QuranUiState(
     val wirid: WiridState = WiridState(),
     val showLatin: Boolean = true,
     val arabicSize: Int = QuranArabicSizeDefault,
+    val qari: Qari = Qari.Default,
     // State Halaman Baca Surah
     val activeSurahNumber: Int? = null,
     val activeSurah: SurahEntity? = null,
@@ -68,10 +72,14 @@ data class QuranUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuranViewModel(
     private val repository: QuranRepository,
-    private val preferences: QuranPreferences
+    private val preferences: QuranPreferences,
+    private val murottal: MurottalPlayer
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(QuranUiState())
     val uiState: StateFlow<QuranUiState> = _uiState.asStateFlow()
+
+    /** Kept apart from [uiState], so a play/pause never recomposes the surah list. */
+    val murottalState: StateFlow<MurottalState> = murottal.state
 
     private val _messages = Channel<HomeMessage>(Channel.BUFFERED)
     val messages: Flow<HomeMessage> = _messages.receiveAsFlow()
@@ -132,7 +140,30 @@ class QuranViewModel(
         viewModelScope.launch {
             preferences.wiridFlow.collect { wirid -> _uiState.update { it.copy(wirid = wirid) } }
         }
+
+        viewModelScope.launch {
+            preferences.qariFlow.collect { qari -> _uiState.update { it.copy(qari = qari) } }
+        }
     }
+
+    /** Recites the open surah from [fromAyah]. */
+    fun playMurottal(fromAyah: Int) {
+        val surah = _uiState.value.activeSurah ?: return
+        murottal.play(surah.number, surah.versesCount, fromAyah.coerceIn(1, surah.versesCount), _uiState.value.qari)
+    }
+
+    fun toggleMurottal() = murottal.togglePlayPause()
+    fun skipMurottal(delta: Int) = murottal.skip(delta)
+    fun pauseMurottal() = murottal.pause()
+    fun stopMurottal() = murottal.stop()
+    fun murottalProgress(): Float = murottal.progress()
+
+    fun selectQari(qari: Qari) {
+        murottal.changeQari(qari)
+        viewModelScope.launch { preferences.setQari(qari) }
+    }
+
+    override fun onCleared() = murottal.release()
 
     fun setArabicSize(index: Int) {
         viewModelScope.launch { preferences.setArabicSize(index) }
@@ -148,6 +179,8 @@ class QuranViewModel(
 
     fun openSurah(surahNumber: Int, targetAyah: Int = 1, khatam: Boolean = false) {
         activeSurahJob?.cancel()
+        // The recitation belongs to its surah's reader; opening another surah ends it
+        if (murottal.state.value.surahNumber != surahNumber) murottal.stop()
         // Switch to the reader now, so the open transition doesn't wait on the database read below
         val listedSurah = _uiState.value.surahs.find { it.number == surahNumber }
         _uiState.update {
@@ -214,6 +247,7 @@ class QuranViewModel(
 
     fun closeActiveSurah() {
         activeSurahJob?.cancel()
+        murottal.stop()
         _uiState.update {
             it.copy(
                 activeSurahNumber = null,
