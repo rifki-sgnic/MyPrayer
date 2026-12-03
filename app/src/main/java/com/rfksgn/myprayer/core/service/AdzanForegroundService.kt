@@ -20,9 +20,13 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
 import com.rfksgn.myprayer.MainActivity
 import com.rfksgn.myprayer.R
+import com.rfksgn.myprayer.core.alarm.AdzanAlarmScheduler
 import com.rfksgn.myprayer.data.local.LocationPreferences
+import com.rfksgn.myprayer.data.local.RamadanPreferences
+import com.rfksgn.myprayer.domain.model.RamadanAlarmItemConfig
 import com.rfksgn.myprayer.domain.model.ReminderMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,8 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import androidx.core.net.toUri
-import com.rfksgn.myprayer.core.alarm.AdzanAlarmScheduler
 import kotlin.time.Duration.Companion.milliseconds
 
 class AdzanForegroundService : Service() {
@@ -69,7 +71,7 @@ class AdzanForegroundService : Service() {
                 val fallbackModeStr =
                     intent.getStringExtra(EXTRA_REMINDER_MODE) ?: ReminderMode.ADZAN.name
 
-                startForegroundWithNotification(prayerName, ReminderMode.ADZAN)
+                startForegroundWithNotification(prayerName, ReminderMode.ADZAN, minutesBefore)
                 acquireWakeLock()
 
                 stopPlaybackAndVibration()
@@ -86,6 +88,23 @@ class AdzanForegroundService : Service() {
                             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                         tryStartMediaPlayer(notifUri)
                         startVibrationOnlyMode()
+                        return@launch
+                    }
+
+                    if (isRamadanReminderKey(prayerName)) {
+                        val ramadanCfg = RamadanPreferences(applicationContext).configFlow.first()
+                        val itemConfig = when (prayerName) {
+                            AdzanAlarmScheduler.RAMADAN_SAHUR_KEY -> ramadanCfg.sahur
+                            AdzanAlarmScheduler.RAMADAN_IMSAK_KEY -> ramadanCfg.imsak
+                            else -> ramadanCfg.iftar
+                        }
+                        val effectiveMinutes = if (minutesBefore > 0) minutesBefore else itemConfig.minutesBefore
+                        handleRamadanReminder(
+                            key = prayerName,
+                            itemConfig = itemConfig,
+                            minutesBefore = effectiveMinutes,
+                            savedVolume = prefs.adzanVolumeFlow.first()
+                        )
                         return@launch
                     }
 
@@ -143,6 +162,41 @@ class AdzanForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    private suspend fun handleRamadanReminder(
+        key: String,
+        itemConfig: RamadanAlarmItemConfig,
+        minutesBefore: Int,
+        savedVolume: Float
+    ) {
+        val mode = if (itemConfig.vibrateOnly) ReminderMode.VIBRATE else ReminderMode.ADZAN
+        startForegroundWithNotification(key, mode, minutesBefore)
+
+        if (itemConfig.vibrateOnly) {
+            startVibrationOnlyMode()
+            return
+        }
+
+        syncSystemAlarmVolume(savedVolume)
+
+        val defaultNotifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val primaryUri = itemConfig.customAudioUri?.takeIf { it.isNotBlank() }?.toUri() ?: defaultNotifUri
+
+        val started = primaryUri != null && tryStartMediaPlayer(primaryUri)
+        if (!started && defaultNotifUri != null && primaryUri != defaultNotifUri) {
+            tryStartMediaPlayer(defaultNotifUri)
+        }
+
+        // Gentle vibration alongside the system notification tone; playback completion stops the service
+        startVibrationOnlyMode(durationMs = 8_000L)
+    }
+
+    private fun isRamadanReminderKey(prayerName: String): Boolean {
+        return prayerName == AdzanAlarmScheduler.RAMADAN_SAHUR_KEY ||
+            prayerName == AdzanAlarmScheduler.RAMADAN_IMSAK_KEY ||
+            prayerName == AdzanAlarmScheduler.RAMADAN_IFTAR_KEY
+    }
+
     private fun syncSystemAlarmVolume(volumeFraction: Float) {
         runCatching {
             val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -175,18 +229,29 @@ class AdzanForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val isFridayPrep = prayerName == com.rfksgn.myprayer.core.alarm.AdzanAlarmScheduler.FRIDAY_PREP_PRAYER_KEY
+        val (title, subtitle) = when (prayerName) {
+            AdzanAlarmScheduler.FRIDAY_PREP_PRAYER_KEY ->
+                "Persiapan Sholat Jumat ($minutesBefore Menit Lagi)" to
+                    "Sunnah mandi Jumat, memakai wewangian, dan berangkat lebih awal ke masjid."
 
-        val title = if (isFridayPrep) {
-            "Persiapan Sholat Jumat ($minutesBefore Menit Lagi)"
-        } else {
-            "Waktu $prayerName Telah Tiba"
-        }
+            AdzanAlarmScheduler.RAMADAN_SAHUR_KEY ->
+                "Waktunya Sahur ($minutesBefore Menit Menuju Subuh)" to
+                    "Bangun untuk makan sahur sebelum waktu Imsak tiba."
 
-        val subtitle = when {
-            isFridayPrep -> "Sunnah mandi Jumat, memakai wewangian, dan berangkat lebih awal ke masjid."
-            mode == ReminderMode.VIBRATE -> "Mode Getar Aktif • Geser hapus notifikasi atau ketuk tombol untuk berhenti."
-            else -> "Geser hapus notifikasi ini atau ketuk tombol di bawah untuk menghentikan adzan."
+            AdzanAlarmScheduler.RAMADAN_IMSAK_KEY ->
+                "Waktu Imsak Telah Tiba" to
+                    "10 menit menuju Subuh. Segera selesaikan sahur Anda."
+
+            AdzanAlarmScheduler.RAMADAN_IFTAR_KEY ->
+                "Jelang Berbuka Puasa ($minutesBefore Menit Lagi)" to
+                    "Bersiap menuju waktu Maghrib dan membaca doa berbuka."
+
+            else ->
+                "Waktu $prayerName Telah Tiba" to if (mode == ReminderMode.VIBRATE) {
+                    "Mode Getar Aktif • Geser hapus notifikasi atau ketuk tombol untuk berhenti."
+                } else {
+                    "Geser hapus notifikasi ini atau ketuk tombol di bawah untuk menghentikan adzan."
+                }
         }
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -218,7 +283,7 @@ class AdzanForegroundService : Service() {
         }
     }
 
-    private suspend fun startVibrationOnlyMode() {
+    private suspend fun startVibrationOnlyMode(durationMs: Long = 15_000L) {
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val vm = getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager
             vm.defaultVibrator
@@ -230,7 +295,7 @@ class AdzanForegroundService : Service() {
         val pattern = longArrayOf(0, 800, 400, 800, 1000)
         vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
 
-        delay(15_000L.milliseconds)
+        delay(durationMs.milliseconds)
         stopAdzanAndService()
     }
 

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Refresh
@@ -78,11 +79,13 @@ import com.rfksgn.myprayer.core.permission.AdzanReadiness
 import com.rfksgn.myprayer.core.permission.rememberAdzanReadiness
 import com.rfksgn.myprayer.data.local.ThemeMode
 import com.rfksgn.myprayer.domain.model.ReminderMode
+import com.rfksgn.myprayer.domain.usecase.GetRamadanScheduleUseCase
+import com.rfksgn.myprayer.presentation.ramadan.RamadanUiState
 import com.rfksgn.myprayer.ui.theme.SkyStone
 import com.rfksgn.myprayer.ui.theme.badge
 import com.rfksgn.myprayer.ui.theme.brassText
-import com.rfksgn.myprayer.ui.theme.overline
 import com.rfksgn.myprayer.ui.theme.launchEntrance
+import com.rfksgn.myprayer.ui.theme.overline
 import com.rfksgn.myprayer.ui.theme.prayerSky
 import com.rfksgn.myprayer.ui.theme.readout
 import com.rfksgn.myprayer.ui.theme.subLine
@@ -92,13 +95,12 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.chrono.HijrahDate
-import java.time.temporal.ChronoField
 import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
+    ramadanState: RamadanUiState,
     onRefreshLocationClick: () -> Unit,
     onToggleAlarm: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -106,6 +108,7 @@ fun HomeScreen(
     themeMode: ThemeMode,
     onCycleThemeMode: () -> Unit,
     onOpenAlKahf: () -> Unit,
+    onOpenRamadan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val schedule = uiState.schedule
@@ -129,8 +132,15 @@ fun HomeScreen(
         isAlKahfSunnahWindow(schedule.maghrib)
     }
 
+    val showRamadanCard = ramadanState.isCardVisible
+    val imsakToday = remember(schedule.fajr) {
+        GetRamadanScheduleUseCase.subtractMinutes(schedule.fajr, 10)
+    }
+
     val readiness = rememberAdzanReadiness()
-    val hijriDateString = remember(schedule.dateFormatted) { getFormattedHijriDate() }
+    val hijriDateString = remember(schedule.dateFormatted, ramadanState.config.hijriOffsetDays) {
+        GetRamadanScheduleUseCase.formatHijriDate(ramadanState.config.hijriOffsetDays)
+    }
     val currentTime = remember(uiState.countdownText) { LocalTime.now() }
 
     val prayers = remember(schedule, isFriday) {
@@ -242,15 +252,35 @@ fun HomeScreen(
             }
           }
 
-            // Banner Sunnah Jumat: Muncul otomatis Kamis ba'da Maghrib s/d Jumat sebelum Maghrib
-            if (showAlKahfBanner) {
-                Box(Modifier.launchEntrance(3)) {
-                    AlKahfSunnahCard(onClick = onOpenAlKahf)
+            // Contextual banners (Ramadhan & Jumat)
+            val hasBanners = showRamadanCard || showAlKahfBanner
+            if (hasBanners) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (showRamadanCard) {
+                        Box(Modifier.launchEntrance(3)) {
+                            RamadanHomeCard(
+                                ramadanState = ramadanState,
+                                imsakTime = imsakToday,
+                                maghribTime = schedule.maghrib,
+                                onClick = onOpenRamadan
+                            )
+                        }
+                    }
+
+                    // Banner Sunnah Jumat: Muncul otomatis Kamis ba'da Maghrib s/d Jumat sebelum Maghrib
+                    if (showAlKahfBanner) {
+                        Box(Modifier.launchEntrance(if (showRamadanCard) 4 else 3)) {
+                            AlKahfSunnahCard(onClick = onOpenAlKahf)
+                        }
+                    }
                 }
             }
 
             // 3. SCHEDULE. No header; the reminder hint shows above the rows until the first change.
-            val scheduleOffset = if (showAlKahfBanner) 4 else 3
+            val scheduleOffset = 3 + (if (showRamadanCard) 1 else 0) + (if (showAlKahfBanner) 1 else 0)
             Column(
                 modifier = Modifier.padding(top = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -794,20 +824,92 @@ internal fun compassPointName(degrees: Double): String {
     return points[index]
 }
 
-private fun getFormattedHijriDate(): String {
-    return try {
-        val hijri = HijrahDate.now()
-        val day = hijri.get(ChronoField.DAY_OF_MONTH)
-        val month = hijri.get(ChronoField.MONTH_OF_YEAR)
-        val year = hijri.get(ChronoField.YEAR)
-        val monthNames = listOf(
-            "Muharram", "Safar", "Rabiul Awal", "Rabiul Akhir",
-            "Jumadil Awal", "Jumadil Akhir", "Rajab", "Sya'ban",
-            "Ramadhan", "Syawal", "Dzulqa'dah", "Dzulhijjah"
-        )
-        "$day ${monthNames.getOrElse(month - 1) { "" }} $year H"
-    } catch (e: Exception) {
-        "Kalender Hijriah"
+@Composable
+private fun RamadanHomeCard(
+    ramadanState: RamadanUiState,
+    imsakTime: String,
+    maghribTime: String,
+    onClick: () -> Unit
+) {
+    val ctx = ramadanState.context
+    val todayLog = ramadanState.todayLog
+    val headerText = if (ctx.isActualRamadan) {
+        "RAMADHAN · HARI KE-${ctx.currentDay}"
+    } else {
+        "RAMADHAN ${ctx.hijriYear} H · PREVIEW"
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.NightsStay,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = headerText,
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        fontFeatureSettings = "tnum",
+                        color = MaterialTheme.colorScheme.brassText
+                    )
+                )
+                Text(
+                    text = "Imsak $imsakTime · Berbuka $maghribTime",
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+                Text(
+                    text = "Ibadah ${todayLog.completedItems}/${todayLog.totalItems} · Jadwal imsakiyah 30 hari",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontFeatureSettings = "tnum",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Buka Ruang Ramadhan",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 

@@ -49,12 +49,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Vibration
@@ -111,12 +113,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rfksgn.myprayer.core.permission.checkExactAlarmPermission
 import com.rfksgn.myprayer.core.permission.checkNotificationPermission
 import com.rfksgn.myprayer.data.local.CustomAdzanAudio
-import com.rfksgn.myprayer.domain.model.PrayerSchedule
 import com.rfksgn.myprayer.data.local.FridayReminderConfig
+import com.rfksgn.myprayer.domain.model.PrayerSchedule
+import com.rfksgn.myprayer.domain.model.RamadanConfig
 import com.rfksgn.myprayer.domain.model.ReminderMode
 import com.rfksgn.myprayer.presentation.quran.EaseOutExpo
-import com.rfksgn.myprayer.ui.theme.brassText
 import com.rfksgn.myprayer.ui.theme.SkyStone
+import com.rfksgn.myprayer.ui.theme.brassText
 import com.rfksgn.myprayer.ui.theme.prayerSkyColors
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -136,6 +139,10 @@ fun SettingsScreen(
     fridayConfig: FridayReminderConfig,
     onFridayConfigChange: (Boolean, Int) -> Unit,
     onTestFridayReminder: () -> Unit,
+    ramadanConfig: RamadanConfig,
+    onToggleRamadanPreview: (Boolean) -> Unit,
+    onSetHijriOffset: (Int) -> Unit,
+    onOpenRamadan: () -> Unit,
     modifier: Modifier = Modifier,
     // hoisted so re-tapping Setelan in the navigation bar can scroll back to the dial
     scrollState: ScrollState = rememberScrollState()
@@ -507,6 +514,138 @@ fun SettingsScreen(
                             stop = true,
                             onClick = onStopAdzan
                         )
+                    }
+                }
+
+                // 5. RAMADHAN
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Ramadhan",
+                    style = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() }
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Mode preview Ramadhan",
+                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = "Tampilkan kartu & alarm Ramadhan di luar bulan Ramadhan untuk pengujian",
+                            style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = ramadanConfig.previewMode,
+                        onCheckedChange = onToggleRamadanPreview
+                    )
+                }
+
+                HorizontalDivider(color = scheme.outline.copy(alpha = 0.7f))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Koreksi tanggal Hijriah",
+                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = "Sesuaikan dengan hasil Sidang Isbat",
+                            style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                    val offset = ramadanConfig.hijriOffsetDays
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = { onSetHijriOffset(offset - 1) },
+                            enabled = offset > -2,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(scheme.surfaceVariant)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Remove,
+                                contentDescription = "Kurangi 1 hari Hijriah",
+                                tint = if (offset > -2) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = when {
+                                offset > 0 -> "+$offset hr"
+                                offset < 0 -> "$offset hr"
+                                else -> "0 hr"
+                            },
+                            style = TextStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = scheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(44.dp)
+                        )
+                        IconButton(
+                            onClick = { onSetHijriOffset(offset + 1) },
+                            enabled = offset < 2,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(scheme.surfaceVariant)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Tambah 1 hari Hijriah",
+                                tint = if (offset < 2) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = scheme.outline.copy(alpha = 0.7f))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Ruang Ramadhan & Imsakiyah",
+                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = "Jadwal 30 hari, kontribusi ibadah, dan alarm Sahur/Imsak",
+                            style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = onOpenRamadan) {
+                        Text("Buka", fontWeight = FontWeight.Bold, color = scheme.primary)
                     }
                 }
             }

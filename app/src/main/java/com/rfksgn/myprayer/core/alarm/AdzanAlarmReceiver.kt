@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.rfksgn.myprayer.core.service.AdzanForegroundService
 import com.rfksgn.myprayer.data.local.LocationPreferences
+import com.rfksgn.myprayer.data.local.RamadanPreferences
 import com.rfksgn.myprayer.domain.usecase.GetPrayerScheduleUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,9 +49,11 @@ class AdzanAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val prefs = LocationPreferences(context)
+                val ramadanPrefs = RamadanPreferences(context)
                 val savedLoc = prefs.locationFlow.first()
                 val modesMap = prefs.reminderModesFlow.first()
                 val fridayConfig = prefs.fridayReminderFlow.first()
+                val ramadanConfig = ramadanPrefs.configFlow.first()
                 val schedule = GetPrayerScheduleUseCase()(savedLoc.latitude, savedLoc.longitude)
 
                 AdzanAlarmScheduler(context).scheduleDailyAlarms(
@@ -58,7 +61,8 @@ class AdzanAlarmReceiver : BroadcastReceiver() {
                     modesMap = modesMap,
                     latitude = savedLoc.latitude,
                     longitude = savedLoc.longitude,
-                    fridayConfig = fridayConfig
+                    fridayConfig = fridayConfig,
+                    ramadanConfig = ramadanConfig
                 )
             } finally {
                 pendingResult.finish()
