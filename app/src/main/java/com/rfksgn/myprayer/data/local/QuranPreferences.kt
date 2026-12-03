@@ -48,7 +48,26 @@ data class WiridState(
 val QuranArabicSizes = listOf(26, 30, 34, 38)
 const val QuranArabicSizeDefault = 1
 
-class QuranPreferences(private val context: Context) {
+/** DIP/ISP: Contract for Quran reading preferences, khatam position, and daily wirid state. */
+interface QuranSettingsStore {
+    val arabicSizeFlow: Flow<Int>
+    val lastReadQuranFlow: Flow<LastReadQuran>
+    val showLatinFlow: Flow<Boolean>
+    val qariFlow: Flow<Qari>
+    val khatamFlow: Flow<QuranKhatam>
+    val wiridFlow: Flow<WiridState>
+
+    suspend fun setArabicSize(index: Int)
+    suspend fun saveLastReadQuran(surahNumber: Int, surahName: String, ayahNumber: Int, inKhatam: Boolean)
+    suspend fun setQari(qari: Qari)
+    suspend fun setShowLatin(show: Boolean)
+    suspend fun setKhatam(position: Int, round: Int)
+    suspend fun startKhatamDay(day: Long, position: Int)
+    suspend fun setWiridActive(active: List<Wirid>)
+    suspend fun setWiridDone(wirid: Wirid, day: Long?)
+}
+
+class QuranPreferences(private val context: Context) : QuranSettingsStore {
 
     companion object {
         private val LAST_SURAH_NUM_KEY = intPreferencesKey("last_read_surah_num")
@@ -67,15 +86,15 @@ class QuranPreferences(private val context: Context) {
         private val WIRID_DONE_KEY = stringSetPreferencesKey("wirid_done")
     }
 
-    val arabicSizeFlow: Flow<Int> = context.quranDataStore.data.map { prefs ->
+    override val arabicSizeFlow: Flow<Int> = context.quranDataStore.data.map { prefs ->
         (prefs[ARABIC_SIZE_KEY] ?: QuranArabicSizeDefault).coerceIn(QuranArabicSizes.indices)
     }
 
-    suspend fun setArabicSize(index: Int) {
+    override suspend fun setArabicSize(index: Int) {
         context.quranDataStore.edit { it[ARABIC_SIZE_KEY] = index.coerceIn(QuranArabicSizes.indices) }
     }
 
-    val lastReadQuranFlow: Flow<LastReadQuran> = context.quranDataStore.data.map { prefs ->
+    override val lastReadQuranFlow: Flow<LastReadQuran> = context.quranDataStore.data.map { prefs ->
         LastReadQuran(
             surahNumber = prefs[LAST_SURAH_NUM_KEY] ?: 1,
             surahName = prefs[LAST_SURAH_NAME_KEY] ?: "Al-Fatihah",
@@ -85,11 +104,16 @@ class QuranPreferences(private val context: Context) {
         )
     }
 
-    val showLatinFlow: Flow<Boolean> = context.quranDataStore.data.map { prefs ->
+    override val showLatinFlow: Flow<Boolean> = context.quranDataStore.data.map { prefs ->
         prefs[SHOW_LATIN_KEY] ?: true
     }
 
-    suspend fun saveLastReadQuran(surahNumber: Int, surahName: String, ayahNumber: Int, inKhatam: Boolean) {
+    override suspend fun saveLastReadQuran(
+        surahNumber: Int,
+        surahName: String,
+        ayahNumber: Int,
+        inKhatam: Boolean
+    ) {
         context.quranDataStore.edit { prefs ->
             prefs[LAST_SURAH_NUM_KEY] = surahNumber
             prefs[LAST_SURAH_NAME_KEY] = surahName
@@ -104,21 +128,21 @@ class QuranPreferences(private val context: Context) {
         }
     }
 
-    val qariFlow: Flow<Qari> = context.quranDataStore.data.map { prefs ->
+    override val qariFlow: Flow<Qari> = context.quranDataStore.data.map { prefs ->
         Qari.entries.find { it.name == prefs[QARI_KEY] } ?: Qari.Default
     }
 
-    suspend fun setQari(qari: Qari) {
+    override suspend fun setQari(qari: Qari) {
         context.quranDataStore.edit { it[QARI_KEY] = qari.name }
     }
 
-    suspend fun setShowLatin(show: Boolean) {
+    override suspend fun setShowLatin(show: Boolean) {
         context.quranDataStore.edit { prefs ->
             prefs[SHOW_LATIN_KEY] = show
         }
     }
 
-    val khatamFlow: Flow<QuranKhatam> = context.quranDataStore.data.map { prefs ->
+    override val khatamFlow: Flow<QuranKhatam> = context.quranDataStore.data.map { prefs ->
         QuranKhatam(
             position = prefs[KHATAM_POSITION_KEY] ?: 0,
             round = prefs[KHATAM_ROUND_KEY] ?: 1,
@@ -128,21 +152,21 @@ class QuranPreferences(private val context: Context) {
     }
 
     /** Sets the khatam's place outright: a manual tick, its undo, or a new round from Al-Fatihah. */
-    suspend fun setKhatam(position: Int, round: Int) {
+    override suspend fun setKhatam(position: Int, round: Int) {
         context.quranDataStore.edit { prefs ->
             prefs[KHATAM_POSITION_KEY] = position.coerceIn(0, QuranIndex.TOTAL)
             prefs[KHATAM_ROUND_KEY] = round
         }
     }
 
-    suspend fun startKhatamDay(day: Long, position: Int) {
+    override suspend fun startKhatamDay(day: Long, position: Int) {
         context.quranDataStore.edit { prefs ->
             prefs[KHATAM_DAY_KEY] = day
             prefs[KHATAM_DAY_START_KEY] = position
         }
     }
 
-    val wiridFlow: Flow<WiridState> = context.quranDataStore.data.map { prefs ->
+    override val wiridFlow: Flow<WiridState> = context.quranDataStore.data.map { prefs ->
         WiridState(
             active = prefs[WIRID_ACTIVE_KEY].orEmpty().split(',').mapNotNull { name ->
                 Wirid.entries.firstOrNull { it.name == name }
@@ -155,12 +179,12 @@ class QuranPreferences(private val context: Context) {
         )
     }
 
-    suspend fun setWiridActive(active: List<Wirid>) {
+    override suspend fun setWiridActive(active: List<Wirid>) {
         context.quranDataStore.edit { it[WIRID_ACTIVE_KEY] = active.joinToString(",") { w -> w.name } }
     }
 
     /** Ticks [wirid] for [day], or clears its tick when [day] is null. Only the latest day per wirid is kept. */
-    suspend fun setWiridDone(wirid: Wirid, day: Long?) {
+    override suspend fun setWiridDone(wirid: Wirid, day: Long?) {
         context.quranDataStore.edit { prefs ->
             val others = prefs[WIRID_DONE_KEY].orEmpty().filterNot { it.substringBefore(':') == wirid.name }
             prefs[WIRID_DONE_KEY] = if (day == null) others.toSet() else others.toSet() + "${wirid.name}:$day"

@@ -1,21 +1,24 @@
 package com.rfksgn.myprayer.core.location
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Geocoder
-import androidx.annotation.RequiresPermission
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
-class LocationTracker(private val context: Context) {
+/** DIP: ViewModels request a fresh GPS location through this interface without touching Play Services. */
+interface LocationProvider {
+    suspend fun getCurrentLocation(): Triple<Double, Double, String>?
+}
+
+class LocationTracker(private val context: Context) : LocationProvider {
     private val fusedClient = LocationServices.getFusedLocationProviderClient(context)
 
     @SuppressLint("MissingPermission")
-    suspend fun getCurrentLocation(): Triple<Double, Double, String>? {
+    override suspend fun getCurrentLocation(): Triple<Double, Double, String>? {
         return try {
             // A fresh fix can hang without a signal; fall back to the last known one
             val location = withTimeoutOrNull(15_000) {

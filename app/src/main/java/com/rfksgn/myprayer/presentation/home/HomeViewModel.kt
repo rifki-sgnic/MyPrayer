@@ -1,18 +1,12 @@
 package com.rfksgn.myprayer.presentation.home
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.rfksgn.myprayer.core.alarm.AdzanAlarmScheduler
-import com.rfksgn.myprayer.core.location.LocationTracker
-import com.rfksgn.myprayer.core.service.AdzanForegroundService
-import com.rfksgn.myprayer.data.local.CustomAdzanAudio
-import com.rfksgn.myprayer.data.local.FridayReminderConfig
-import com.rfksgn.myprayer.data.local.LocationPreferences
+import com.rfksgn.myprayer.core.alarm.AlarmSchedulerGateway
+import com.rfksgn.myprayer.core.location.LocationProvider
+import com.rfksgn.myprayer.core.navigation.SystemSettingsNavigator
+import com.rfksgn.myprayer.data.local.AdzanSettingsStore
+import com.rfksgn.myprayer.data.local.LocationStore
 import com.rfksgn.myprayer.domain.model.PrayerSchedule
 import com.rfksgn.myprayer.domain.model.ReminderMode
 import com.rfksgn.myprayer.domain.usecase.GetPrayerScheduleUseCase
@@ -20,14 +14,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
-import java.time.LocalDate
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import kotlin.time.Duration.Companion.milliseconds
 
 data class HomeUiState(
@@ -36,10 +30,7 @@ data class HomeUiState(
     val countdownText: String = "--:--:--",
     val isDefaultLocation: Boolean = false,
     val isUpdatingLocation: Boolean = false,
-    val reminderModes: Map<String, ReminderMode> = emptyMap(),
-    val customAudio: CustomAdzanAudio = CustomAdzanAudio(),
-    val adzanVolume: Float = 0.7f,
-    val fridayConfig: FridayReminderConfig = FridayReminderConfig()
+    val reminderModes: Map<String, ReminderMode> = emptyMap()
 )
 
 /** One-off feedback shown as a snackbar; the action (undo, retry, open settings) is optional. */
@@ -49,13 +40,19 @@ data class HomeMessage(
     val action: (() -> Unit)? = null
 )
 
+/**
+ * SRP + DIP: Focused solely on the Jadwal screen (prayer schedule, live countdown, GPS location refresh,
+ * and quick reminder-mode toggles). Settings audio/volume/Friday controls live in SettingsViewModel.
+ */
 class HomeViewModel(
-    private val appContext: Context,
-    private val locationPrefs: LocationPreferences,
-    private val locationTracker: LocationTracker,
-    private val alarmScheduler: AdzanAlarmScheduler,
+    private val locationStore: LocationStore,
+    private val adzanStore: AdzanSettingsStore,
+    private val locationProvider: LocationProvider,
+    private val alarmScheduler: AlarmSchedulerGateway,
+    private val systemSettingsNavigator: SystemSettingsNavigator,
     private val getPrayerSchedule: GetPrayerScheduleUseCase = GetPrayerScheduleUseCase()
 ) : ViewModel() {
+
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
@@ -66,17 +63,16 @@ class HomeViewModel(
     private var scheduleDate: LocalDate = LocalDate.now()
 
     init {
-        observePreferences()
+        observeScheduleAndAlarms()
         startCountdownTicker()
     }
 
-    private fun observePreferences() {
-        // 1. Hanya hitung jadwal & setel ulang AlarmManager jika Lokasi atau Mode Pengingat berubah
+    private fun observeScheduleAndAlarms() {
         viewModelScope.launch {
             combine(
-                locationPrefs.locationFlow,
-                locationPrefs.reminderModesFlow,
-                locationPrefs.fridayReminderFlow
+                locationStore.locationFlow,
+                adzanStore.reminderModesFlow,
+                adzanStore.fridayReminderFlow
             ) { savedLoc, modesMap, fridayCfg ->
                 scheduleDate = LocalDate.now()
                 val schedule = getPrayerSchedule(savedLoc.latitude, savedLoc.longitude)
@@ -87,33 +83,14 @@ class HomeViewModel(
                     longitude = savedLoc.longitude,
                     fridayConfig = fridayCfg
                 )
-                Triple(schedule, savedLoc, modesMap) to fridayCfg
-            }.collect { (triple, fridayCfg) ->
-                val (schedule, savedLoc, modesMap) = triple
+                Triple(schedule, savedLoc, modesMap)
+            }.collect { (schedule, savedLoc, modesMap) ->
                 _uiState.update {
                     it.copy(
                         schedule = schedule,
                         locationName = savedLoc.cityName,
                         isDefaultLocation = savedLoc.isDefault,
-                        reminderModes = modesMap,
-                        fridayConfig = fridayCfg
-                    )
-                }
-            }
-        }
-
-        // 2. Pantau perubahan File Audio & Volume secara ringan (Tanpa membebani AlarmManager!)
-        viewModelScope.launch {
-            combine(
-                locationPrefs.customAudioFlow,
-                locationPrefs.adzanVolumeFlow
-            ) { customAudio, volume ->
-                customAudio to volume
-            }.collect { (customAudio, volume) ->
-                _uiState.update {
-                    it.copy(
-                        customAudio = customAudio,
-                        adzanVolume = volume
+                        reminderModes = modesMap
                     )
                 }
             }
@@ -127,7 +104,7 @@ class HomeViewModel(
                 if (schedule != null && LocalDate.now() != scheduleDate) {
                     // New day: refresh the date header and the day's times
                     scheduleDate = LocalDate.now()
-                    val loc = locationPrefs.locationFlow.first()
+                    val loc = locationStore.locationFlow.first()
                     _uiState.update {
                         it.copy(schedule = getPrayerSchedule(loc.latitude, loc.longitude))
                     }
@@ -143,7 +120,7 @@ class HomeViewModel(
                         }
                     } else {
                         // Waktu sholat telah tiba, hitung ulang untuk jadwal berikutnya
-                        val loc = locationPrefs.locationFlow.first()
+                        val loc = locationStore.locationFlow.first()
                         _uiState.update {
                             it.copy(schedule = getPrayerSchedule(loc.latitude, loc.longitude))
                         }
@@ -157,9 +134,9 @@ class HomeViewModel(
     fun refreshGpsLocation() {
         viewModelScope.launch {
             _uiState.update { it.copy(isUpdatingLocation = true) }
-            val result = locationTracker.getCurrentLocation()
+            val result = locationProvider.getCurrentLocation()
             if (result != null) {
-                locationPrefs.saveLocation(result.first, result.second, result.third)
+                locationStore.saveLocation(result.first, result.second, result.third)
                 _messages.send(HomeMessage("Jadwal diperbarui untuk ${result.third}"))
             } else {
                 _messages.send(
@@ -180,25 +157,16 @@ class HomeViewModel(
             HomeMessage(
                 text = "Izin lokasi ditolak. Jadwal tetap memakai $schedulePlace.",
                 actionLabel = "Buka Setelan",
-                action = ::openAppSettings
+                action = systemSettingsNavigator::openAppDetailsSettings
             )
         )
-    }
-
-    private fun openAppSettings() {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", appContext.packageName, null)
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        appContext.startActivity(intent)
     }
 
     fun cycleReminderMode(prayerName: String) {
         viewModelScope.launch {
             val current = _uiState.value.reminderModes[prayerName] ?: ReminderMode.ADZAN
             val next = current.next()
-            locationPrefs.setPrayerReminderMode(prayerName, next)
-            // A stray tap can silence a prayer, so every change is announced and undoable
+            adzanStore.setPrayerReminderMode(prayerName, next)
             val text = when (next) {
                 ReminderMode.SILENT -> "Pengingat $prayerName dinonaktifkan"
                 else -> "$prayerName: ${next.label}"
@@ -207,70 +175,11 @@ class HomeViewModel(
                 HomeMessage(
                     text = text,
                     actionLabel = "Urungkan",
-                    action = { setReminderMode(prayerName, current) }
+                    action = {
+                        viewModelScope.launch { adzanStore.setPrayerReminderMode(prayerName, current) }
+                    }
                 )
             )
         }
-    }
-
-    fun setReminderMode(prayerName: String, mode: ReminderMode) {
-        viewModelScope.launch {
-            locationPrefs.setPrayerReminderMode(prayerName, mode)
-        }
-    }
-
-    fun updateCustomRegularAudio(uriString: String?, fileName: String) {
-        viewModelScope.launch {
-            locationPrefs.saveCustomRegularAudio(uriString, fileName)
-        }
-    }
-
-    fun updateCustomFajrAudio(uriString: String?, fileName: String) {
-        viewModelScope.launch {
-            locationPrefs.saveCustomFajrAudio(uriString, fileName)
-        }
-    }
-
-    fun setAdzanVolume(volume: Float) {
-        viewModelScope.launch {
-            locationPrefs.setAdzanVolume(volume)
-        }
-    }
-
-    fun testPlayAdzan(
-        mode: ReminderMode = ReminderMode.ADZAN,
-        isFajr: Boolean = false
-    ) {
-        val label = if (isFajr) "Simulasi Subuh" else "Simulasi Adzan"
-        val intent = Intent(appContext, AdzanForegroundService::class.java).apply {
-            action = AdzanForegroundService.ACTION_START_ADZAN
-            putExtra(AdzanForegroundService.EXTRA_PRAYER_NAME, label)
-            putExtra(AdzanForegroundService.EXTRA_REMINDER_MODE, mode.name)
-            putExtra(AdzanForegroundService.EXTRA_IS_TEST, true)
-        }
-        ContextCompat.startForegroundService(appContext, intent)
-    }
-
-    fun stopAdzan() {
-        val intent = Intent(appContext, AdzanForegroundService::class.java).apply {
-            action = AdzanForegroundService.ACTION_STOP_ADZAN
-        }
-        appContext.startService(intent)
-    }
-
-    fun setFridayReminder(enabled: Boolean, minutesBefore: Int) {
-        viewModelScope.launch {
-            locationPrefs.setFridayReminder(enabled, minutesBefore)
-        }
-    }
-
-    fun testFridayReminder() {
-        val mins = _uiState.value.fridayConfig.minutesBefore
-        val intent = Intent(appContext, AdzanForegroundService::class.java).apply {
-            action = AdzanForegroundService.ACTION_START_ADZAN
-            putExtra(AdzanForegroundService.EXTRA_PRAYER_NAME, AdzanAlarmScheduler.FRIDAY_PREP_PRAYER_KEY)
-            putExtra(AdzanForegroundService.EXTRA_MINUTES_BEFORE, mins)
-        }
-        ContextCompat.startForegroundService(appContext, intent)
     }
 }

@@ -3,13 +3,8 @@ package com.rfksgn.myprayer.presentation.settings
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.database.ContentObserver
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,7 +71,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,10 +104,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rfksgn.myprayer.core.media.AudioDocumentHelper
 import com.rfksgn.myprayer.core.permission.checkExactAlarmPermission
 import com.rfksgn.myprayer.core.permission.checkNotificationPermission
-import com.rfksgn.myprayer.data.local.CustomAdzanAudio
-import com.rfksgn.myprayer.data.local.FridayReminderConfig
 import com.rfksgn.myprayer.domain.model.PrayerSchedule
 import com.rfksgn.myprayer.domain.model.RamadanConfig
 import com.rfksgn.myprayer.domain.model.ReminderMode
@@ -128,15 +121,14 @@ import kotlin.math.sin
 @Composable
 fun SettingsScreen(
     schedule: PrayerSchedule?,
-    reminderModes: Map<String, ReminderMode>,
-    customAudio: CustomAdzanAudio,
-    onVolumeChange: (Float) -> Unit,
+    settingsState: SettingsUiState,
+    onVolumeDrag: (Float) -> Unit,
+    onVolumeDragFinished: () -> Unit,
     onModeChange: (String, ReminderMode) -> Unit,
     onRegularAudioSelected: (String?, String) -> Unit,
     onFajrAudioSelected: (String?, String) -> Unit,
     onTestAdzan: (ReminderMode, Boolean) -> Unit,
     onStopAdzan: () -> Unit,
-    fridayConfig: FridayReminderConfig,
     onFridayConfigChange: (Boolean, Int) -> Unit,
     onTestFridayReminder: () -> Unit,
     ramadanConfig: RamadanConfig,
@@ -170,79 +162,37 @@ fun SettingsScreen(
         hasNotifPerm = granted
     }
 
-    // Launcher 1: Pilih Audio Reguler (Dzuhur - Isya)
     val regularAudioPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            val fileName = getFileNameFromUri(context, uri) ?: "Audio Adzan Kustom"
-            onRegularAudioSelected(uri.toString(), fileName)
+            val (uriStr, fileName) = AudioDocumentHelper.persistAndResolveName(
+                context,
+                uri,
+                "Audio Adzan Kustom"
+            )
+            onRegularAudioSelected(uriStr, fileName)
         }
     }
 
-    // Launcher 2: Pilih Audio Khusus Subuh
     val fajrAudioPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            val fileName = getFileNameFromUri(context, uri) ?: "Audio Subuh Kustom"
-            onFajrAudioSelected(uri.toString(), fileName)
+            val (uriStr, fileName) = AudioDocumentHelper.persistAndResolveName(
+                context,
+                uri,
+                "Audio Subuh Kustom"
+            )
+            onFajrAudioSelected(uriStr, fileName)
         }
     }
 
-    // --- SINKRONISASI 2 ARAH VOLUME ALARM SISTEM & SLIDER UI ---
-    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val maxAlarmVolume =
-        remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1) }
-
-    // State lokal agar slider bergerak 60fps super mulus tanpa menunggu DataStore
-    var sliderPosition by remember {
-        val currentSysVol = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
-        mutableFloatStateOf(currentSysVol.toFloat() / maxAlarmVolume.toFloat())
-    }
-    var isUserDraggingSlider by remember { mutableStateOf(false) }
-
-    // Pantau jika user menekan tombol volume fisik di HP (Volume Sistem berubah -> Slider ikut berubah)
-    DisposableEffect(context) {
-        val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                if (!isUserDraggingSlider) {
-                    val sysVol = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
-                    val newFraction = (sysVol.toFloat() / maxAlarmVolume.toFloat()).coerceIn(0f, 1f)
-                    sliderPosition = newFraction
-                    onVolumeChange(newFraction)
-                }
-            }
-        }
-        context.contentResolver.registerContentObserver(
-            Settings.System.CONTENT_URI,
-            true,
-            volumeObserver
-        )
-        onDispose {
-            context.contentResolver.unregisterContentObserver(volumeObserver)
-        }
-    }
-
-    // The Jadwal sky, keyed to the next prayer; secondary text in Sky Stone by day (DESIGN.md: Setelan Rete)
     val baseScheme = MaterialTheme.colorScheme
     val isDark = baseScheme.background.luminance() < 0.5f
     val scheme = remember(baseScheme) { if (isDark) baseScheme else baseScheme.copy(onSurfaceVariant = SkyStone) }
     val nextPrayer = schedule?.nextPrayerName.orEmpty()
     val (skyTarget, bodyTarget) = prayerSkyColors(nextPrayer, isDark)
-    // Keyed on the theme: a theme flip snaps the sky with the background; only a new prayer fades it
     val (skyState, bodyState) = key(isDark) {
         animateColorAsState(skyTarget, tween(800), label = "sky") to animateColorAsState(bodyTarget, tween(800), label = "body")
     }
@@ -250,9 +200,12 @@ fun SettingsScreen(
     val body by bodyState
 
     val times = schedule?.let { listOf(it.fajr, it.dhuhr, it.asr, it.maghrib, it.isha) } ?: FallbackTimes
-    val modeOf = { prayer: String -> reminderModes[prayer] ?: ReminderMode.ADZAN }
+    val modeOf = { prayer: String -> settingsState.reminderModes[prayer] ?: ReminderMode.ADZAN }
     val active = Prayers.count { modeOf(it) != ReminderMode.SILENT }
     val missing = listOf(hasNotifPerm, hasExactAlarmPerm).count { !it }
+    val volumeFraction = settingsState.alarmVolumeFraction
+    val customAudio = settingsState.customAudio
+    val fridayConfig = settingsState.fridayConfig
 
     MaterialTheme(colorScheme = scheme) {
         val background = scheme.background
@@ -260,7 +213,6 @@ fun SettingsScreen(
             modifier = modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                // After the scroll so the sky scrolls with the content; it runs under the status bar
                 .drawBehind {
                     drawRect(background)
                     val skyHeight = 300.dp.toPx()
@@ -304,7 +256,7 @@ fun SettingsScreen(
             )
 
             Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-                // 2. KESIAPAN ADZAN: one verdict, then the permissions that decide it
+                // 2. KESIAPAN ADZAN
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text = if (missing == 0) "Adzan siap tepat waktu" else "$missing izin belum aktif",
@@ -358,23 +310,14 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f).padding(bottom = 4.dp)
                     )
                     Text(
-                        text = "${(sliderPosition * 100).roundToInt()}%",
+                        text = "${(volumeFraction * 100).roundToInt()}%",
                         style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
                     )
                 }
-                // Sinkron dua arah dengan volume alarm sistem; disimpan sekali saat jari dilepas
                 VolumeRuler(
-                    value = sliderPosition,
-                    onValueChange = { newValue ->
-                        isUserDraggingSlider = true
-                        sliderPosition = newValue
-                        val targetIndex = (newValue * maxAlarmVolume).roundToInt().coerceIn(1, maxAlarmVolume)
-                        audioManager.setStreamVolume(AudioManager.STREAM_ALARM, targetIndex, 0)
-                    },
-                    onValueChangeFinished = {
-                        isUserDraggingSlider = false
-                        onVolumeChange(sliderPosition)
-                    }
+                    value = volumeFraction,
+                    onValueChange = onVolumeDrag,
+                    onValueChangeFinished = onVolumeDragFinished
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -706,13 +649,10 @@ private fun ReteDial(
                     drawLine(color, dialPoint(deg, from) * u, dialPoint(deg, to) * u, width)
 
                 drawCircle(body.copy(alpha = 0.45f), radius = DialCenter * u - hair / 2, style = Stroke(hair))
-                // The plate: rings every 28 and hour lines every 15°, clear of the hub and the rim
                 for (r in 56..140 step 28) drawCircle(line, radius = r * u, style = Stroke(hair))
                 for (i in 0 until 24) radial(i * 15f, 35f, 146f, line, hair)
-                // The rim: a tick every quarter hour, longer every hour, brass at 00, 06, 12 and 18
                 for (i in 0 until 96) radial(i * 3.75f, if (i % 4 == 0) 152f else 157f, 163f, tick, hair)
                 for (i in 0 until 4) radial(i * 90f, 146f, 163f, brass, 2.dp.toPx())
-                // The alidade: a brass rule from the hub to the next prayer, fading toward the hub
                 if (nextAngle != null) {
                     val start = dialPoint(nextAngle, 36f) * u
                     val end = dialPoint(nextAngle, 114f) * u
@@ -726,7 +666,6 @@ private fun ReteDial(
     ) {
         val unit: Dp = maxWidth / DialUnits
 
-        // The hub carries the verdict: a check when ready, the missing-permission count otherwise
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -832,7 +771,6 @@ private fun ReteMarker(
             .clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = "mengganti pengingat", onClick = onClick)
             .semantics { contentDescription = "Pengingat $prayer $time: ${mode.label}" }
-            // The next prayer wears a brass ring, 2dp clear of its disc
             .drawBehind { if (isNext) drawCircle(brass, radius = 19.75.dp.toPx(), style = Stroke(1.5.dp.toPx())) },
         contentAlignment = Alignment.Center
     ) {
@@ -894,10 +832,6 @@ private fun PermissionLine(title: String, hint: String, isGranted: Boolean, onAc
     }
 }
 
-/**
- * The volume as a graduated rule: a tick every 5%, a long one every 25%, the level in primary and a brass
- * index at the value. An invisible Material slider on top does the input and the accessibility.
- */
 @Composable
 private fun VolumeRuler(value: Float, onValueChange: (Float) -> Unit, onValueChangeFinished: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -1015,15 +949,4 @@ private fun openAppNotificationSettings(context: Context) {
         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     }
     context.startActivity(intent)
-}
-
-private fun getFileNameFromUri(context: Context, uri: Uri): String? {
-    return runCatching {
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (cursor.moveToFirst() && nameIndex >= 0) {
-                cursor.getString(nameIndex)
-            } else null
-        }
-    }.getOrNull()
 }

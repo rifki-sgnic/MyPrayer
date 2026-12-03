@@ -19,7 +19,11 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
-class AdzanAlarmScheduler(private val context: Context) {
+class AdzanAlarmScheduler(
+    private val context: Context,
+    private val getPrayerSchedule: GetPrayerScheduleUseCase = GetPrayerScheduleUseCase(),
+    private val getRamadanSchedule: GetRamadanScheduleUseCase = GetRamadanScheduleUseCase(getPrayerSchedule)
+) : AlarmSchedulerGateway {
 
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
@@ -45,13 +49,13 @@ class AdzanAlarmScheduler(private val context: Context) {
         const val RAMADAN_IFTAR_KEY = "RAMADAN_IFTAR"
     }
 
-    fun scheduleDailyAlarms(
+    override fun scheduleDailyAlarms(
         schedule: PrayerSchedule,
         modesMap: Map<String, ReminderMode>,
-        latitude: Double = -6.1754,
-        longitude: Double = 106.8272,
-        fridayConfig: FridayReminderConfig = FridayReminderConfig(),
-        ramadanConfig: RamadanConfig? = null
+        latitude: Double,
+        longitude: Double,
+        fridayConfig: FridayReminderConfig,
+        ramadanConfig: RamadanConfig?
     ) {
         val prayerTimesMap = mapOf(
             "Subuh" to schedule.fajr,
@@ -68,16 +72,12 @@ class AdzanAlarmScheduler(private val context: Context) {
             val requestCode = prayerCodes[prayerName] ?: return@forEach
             val mode = modesMap[prayerName] ?: ReminderMode.ADZAN
 
-            // Jika mode SILENT (Nonaktif), batalkan alarm untuk waktu sholat tersebut
             if (mode == ReminderMode.SILENT) {
                 cancelAlarm(prayerName, requestCode)
                 return@forEach
             }
 
             val triggerMillis = parseTimeToMillis(today, timeString)
-
-            // Jika waktu sholat hari ini masih akan datang, jadwalkan hari ini.
-            // Jika sudah lewat (misal Subuh hari ini sudah lewat), jadwalkan untuk besok.
             val targetMillis = if (triggerMillis > nowMillis) {
                 triggerMillis
             } else {
@@ -92,23 +92,20 @@ class AdzanAlarmScheduler(private val context: Context) {
             )
         }
 
-        // Penjadwalan Pengingat Persiapan Sholat Jumat
         scheduleFridayPrepAlarm(latitude, longitude, fridayConfig)
 
-        // Penjadwalan Pengingat Ramadhan (Sahur, Imsak, Jelang Berbuka)
         if (ramadanConfig != null) {
             scheduleRamadanAlarms(schedule, latitude, longitude, ramadanConfig)
         }
     }
 
-    fun scheduleRamadanAlarms(
+    override fun scheduleRamadanAlarms(
         todaySchedule: PrayerSchedule,
         latitude: Double,
         longitude: Double,
         config: RamadanConfig
     ) {
-        val ramadanUseCase = GetRamadanScheduleUseCase()
-        val ramadanContext = ramadanUseCase.resolveContext(config.hijriOffsetDays)
+        val ramadanContext = getRamadanSchedule.resolveContext(config.hijriOffsetDays)
         val isActive = ramadanContext.isActualRamadan || config.previewMode
 
         if (!isActive) {
@@ -121,64 +118,73 @@ class AdzanAlarmScheduler(private val context: Context) {
         val nowMillis = System.currentTimeMillis()
         val today = LocalDate.now()
         val tomorrow = today.plusDays(1)
-        val tomorrowSchedule by lazy { GetPrayerScheduleUseCase()(latitude, longitude, tomorrow) }
+        val tomorrowSchedule by lazy { getPrayerSchedule(latitude, longitude, tomorrow) }
 
-        // 1. Alarm Sahur (X menit sebelum Subuh)
-        if (config.sahur.enabled) {
-            val offsetMs = config.sahur.minutesBefore * 60_000L
-            val todayTrigger = parseTimeToMillis(today, todaySchedule.fajr) - offsetMs
-            val targetMillis = if (todayTrigger > nowMillis) {
-                todayTrigger
-            } else {
-                parseTimeToMillis(tomorrow, tomorrowSchedule.fajr) - offsetMs
-            }
-            setExactPrayerAlarm(
-                prayerName = RAMADAN_SAHUR_KEY,
-                requestCode = RAMADAN_SAHUR_REQUEST_CODE,
-                triggerAtMillis = targetMillis,
-                extraMinutesBefore = config.sahur.minutesBefore
-            )
-        } else {
-            cancelAlarm(RAMADAN_SAHUR_KEY, RAMADAN_SAHUR_REQUEST_CODE)
-        }
+        scheduleOffsetAlarmIfEnabled(
+            enabled = config.sahur.enabled,
+            key = RAMADAN_SAHUR_KEY,
+            requestCode = RAMADAN_SAHUR_REQUEST_CODE,
+            minutesBefore = config.sahur.minutesBefore,
+            todayAnchorTime = todaySchedule.fajr,
+            tomorrowAnchorTimeProvider = { tomorrowSchedule.fajr },
+            today = today,
+            tomorrow = tomorrow,
+            nowMillis = nowMillis
+        )
 
-        // 2. Pengingat Imsak (10 menit sebelum Subuh)
-        if (config.imsak.enabled) {
-            val offsetMs = 10 * 60_000L
-            val todayTrigger = parseTimeToMillis(today, todaySchedule.fajr) - offsetMs
-            val targetMillis = if (todayTrigger > nowMillis) {
-                todayTrigger
-            } else {
-                parseTimeToMillis(tomorrow, tomorrowSchedule.fajr) - offsetMs
-            }
-            setExactPrayerAlarm(
-                prayerName = RAMADAN_IMSAK_KEY,
-                requestCode = RAMADAN_IMSAK_REQUEST_CODE,
-                triggerAtMillis = targetMillis,
-                extraMinutesBefore = 10
-            )
-        } else {
-            cancelAlarm(RAMADAN_IMSAK_KEY, RAMADAN_IMSAK_REQUEST_CODE)
-        }
+        scheduleOffsetAlarmIfEnabled(
+            enabled = config.imsak.enabled,
+            key = RAMADAN_IMSAK_KEY,
+            requestCode = RAMADAN_IMSAK_REQUEST_CODE,
+            minutesBefore = 10,
+            todayAnchorTime = todaySchedule.fajr,
+            tomorrowAnchorTimeProvider = { tomorrowSchedule.fajr },
+            today = today,
+            tomorrow = tomorrow,
+            nowMillis = nowMillis
+        )
 
-        // 3. Pengingat Jelang Berbuka (X menit sebelum Maghrib)
-        if (config.iftar.enabled) {
-            val offsetMs = config.iftar.minutesBefore * 60_000L
-            val todayTrigger = parseTimeToMillis(today, todaySchedule.maghrib) - offsetMs
-            val targetMillis = if (todayTrigger > nowMillis) {
-                todayTrigger
-            } else {
-                parseTimeToMillis(tomorrow, tomorrowSchedule.maghrib) - offsetMs
-            }
-            setExactPrayerAlarm(
-                prayerName = RAMADAN_IFTAR_KEY,
-                requestCode = RAMADAN_IFTAR_REQUEST_CODE,
-                triggerAtMillis = targetMillis,
-                extraMinutesBefore = config.iftar.minutesBefore
-            )
-        } else {
-            cancelAlarm(RAMADAN_IFTAR_KEY, RAMADAN_IFTAR_REQUEST_CODE)
+        scheduleOffsetAlarmIfEnabled(
+            enabled = config.iftar.enabled,
+            key = RAMADAN_IFTAR_KEY,
+            requestCode = RAMADAN_IFTAR_REQUEST_CODE,
+            minutesBefore = config.iftar.minutesBefore,
+            todayAnchorTime = todaySchedule.maghrib,
+            tomorrowAnchorTimeProvider = { tomorrowSchedule.maghrib },
+            today = today,
+            tomorrow = tomorrow,
+            nowMillis = nowMillis
+        )
+    }
+
+    private fun scheduleOffsetAlarmIfEnabled(
+        enabled: Boolean,
+        key: String,
+        requestCode: Int,
+        minutesBefore: Int,
+        todayAnchorTime: String,
+        tomorrowAnchorTimeProvider: () -> String,
+        today: LocalDate,
+        tomorrow: LocalDate,
+        nowMillis: Long
+    ) {
+        if (!enabled) {
+            cancelAlarm(key, requestCode)
+            return
         }
+        val offsetMs = minutesBefore * 60_000L
+        val todayTrigger = parseTimeToMillis(today, todayAnchorTime) - offsetMs
+        val targetMillis = if (todayTrigger > nowMillis) {
+            todayTrigger
+        } else {
+            parseTimeToMillis(tomorrow, tomorrowAnchorTimeProvider()) - offsetMs
+        }
+        setExactPrayerAlarm(
+            prayerName = key,
+            requestCode = requestCode,
+            triggerAtMillis = targetMillis,
+            extraMinutesBefore = minutesBefore
+        )
     }
 
     private fun scheduleFridayPrepAlarm(
@@ -193,17 +199,14 @@ class AdzanAlarmScheduler(private val context: Context) {
 
         val nowMillis = System.currentTimeMillis()
         val today = LocalDate.now()
-        val getSchedule = GetPrayerScheduleUseCase()
 
-        // Cari hari Jumat terdekat (hari ini jika hari ini Jumat, atau Jumat berikutnya)
         var targetFriday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY))
-        var fridaySchedule = getSchedule(latitude, longitude, targetFriday)
+        var fridaySchedule = getPrayerSchedule(latitude, longitude, targetFriday)
         var triggerMillis = parseTimeToMillis(targetFriday, fridaySchedule.dhuhr) - (config.minutesBefore * 60_000L)
 
-        // Jika hari ini hari Jumat tetapi jam pengingatnya sudah terlewat, jadwalkan untuk Jumat minggu depan
         if (triggerMillis <= nowMillis) {
             targetFriday = today.plusDays(1).with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY))
-            fridaySchedule = getSchedule(latitude, longitude, targetFriday)
+            fridaySchedule = getPrayerSchedule(latitude, longitude, targetFriday)
             triggerMillis = parseTimeToMillis(targetFriday, fridaySchedule.dhuhr) - (config.minutesBefore * 60_000L)
         }
 

@@ -1,18 +1,14 @@
 package com.rfksgn.myprayer.presentation.ramadan
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Immutable
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rfksgn.myprayer.core.alarm.AdzanAlarmScheduler
-import com.rfksgn.myprayer.core.database.RamadanDao
-import com.rfksgn.myprayer.core.database.toDomain
-import com.rfksgn.myprayer.core.database.toEntity
-import com.rfksgn.myprayer.core.service.AdzanForegroundService
-import com.rfksgn.myprayer.data.local.LocationPreferences
-import com.rfksgn.myprayer.data.local.RamadanPreferences
+import com.rfksgn.myprayer.core.alarm.AlarmSchedulerGateway
+import com.rfksgn.myprayer.core.service.ReminderPlaybackLauncher
+import com.rfksgn.myprayer.data.local.LocationStore
+import com.rfksgn.myprayer.data.local.RamadanSettingsStore
+import com.rfksgn.myprayer.data.repository.RamadanLogStore
 import com.rfksgn.myprayer.domain.model.FastingStatus
 import com.rfksgn.myprayer.domain.model.RamadanConfig
 import com.rfksgn.myprayer.domain.model.RamadanContext
@@ -67,13 +63,17 @@ data class RamadanUiState(
         get() = logsByDay.values.count { it.fastingStatus == FastingStatus.EXCUSED }
 }
 
+/**
+ * SRP + DIP: Depends solely on segregated interfaces ([RamadanLogStore], [RamadanSettingsStore],
+ * [LocationStore], [AlarmSchedulerGateway], [ReminderPlaybackLauncher]) with zero Android Context/Intent imports.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RamadanViewModel(
-    private val appContext: Context,
-    private val ramadanDao: RamadanDao,
-    private val ramadanPrefs: RamadanPreferences,
-    private val locationPrefs: LocationPreferences,
-    private val alarmScheduler: AdzanAlarmScheduler,
+    private val logStore: RamadanLogStore,
+    private val ramadanStore: RamadanSettingsStore,
+    private val locationStore: LocationStore,
+    private val alarmScheduler: AlarmSchedulerGateway,
+    private val playbackLauncher: ReminderPlaybackLauncher,
     private val getRamadanSchedule: GetRamadanScheduleUseCase = GetRamadanScheduleUseCase(),
     private val getPrayerSchedule: GetPrayerScheduleUseCase = GetPrayerScheduleUseCase()
 ) : ViewModel() {
@@ -91,8 +91,8 @@ class RamadanViewModel(
     private fun observeScheduleAndConfig() {
         viewModelScope.launch {
             combine(
-                locationPrefs.locationFlow,
-                ramadanPrefs.configFlow
+                locationStore.locationFlow,
+                ramadanStore.configFlow
             ) { savedLoc, config ->
                 val context = getRamadanSchedule.resolveContext(config.hijriOffsetDays)
                 val imsakiyah = getRamadanSchedule(
@@ -128,9 +128,8 @@ class RamadanViewModel(
             _uiState
                 .map { it.context.hijriYear }
                 .distinctUntilChanged()
-                .flatMapLatest { year -> ramadanDao.getLogsForYearFlow(year) }
-                .collect { entities ->
-                    val logsMap = entities.associate { it.ramadanDay to it.toDomain() }
+                .flatMapLatest { year -> logStore.getLogsForYearFlow(year) }
+                .collect { logsMap ->
                     _uiState.update { it.copy(logsByDay = logsMap) }
                 }
         }
@@ -183,52 +182,47 @@ class RamadanViewModel(
         val state = _uiState.value
         if (!state.isCardVisible) return
         val day = state.context.currentDay
-        val existing = state.logsByDay[day]
-        if (existing?.quranDone == true) return
+        if (state.logsByDay[day]?.quranDone == true) return
         updateLog(day) { it.copy(quranDone = true) }
     }
 
     private fun updateLog(day: Int, transform: (RamadanDayLog) -> RamadanDayLog) {
         val year = _uiState.value.context.hijriYear
-        val targetDay = day.coerceIn(1, 30)
         viewModelScope.launch {
-            val current = ramadanDao.getLog(year, targetDay)?.toDomain()
-                ?: RamadanDayLog(hijriYear = year, ramadanDay = targetDay)
-            val updated = transform(current)
-            ramadanDao.upsertLog(updated.toEntity())
+            logStore.updateDayLog(year, day, transform)
         }
     }
 
     fun setPreviewMode(enabled: Boolean) {
-        viewModelScope.launch { ramadanPrefs.setPreviewMode(enabled) }
+        viewModelScope.launch { ramadanStore.setPreviewMode(enabled) }
     }
 
     fun setHijriOffsetDays(offset: Int) {
-        viewModelScope.launch { ramadanPrefs.setHijriOffsetDays(offset) }
+        viewModelScope.launch { ramadanStore.setHijriOffsetDays(offset) }
     }
 
     fun updateSahur(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
-        viewModelScope.launch { ramadanPrefs.updateSahur(enabled, minutesBefore, vibrateOnly) }
+        viewModelScope.launch { ramadanStore.updateSahur(enabled, minutesBefore, vibrateOnly) }
     }
 
     fun setSahurCustomAudio(uri: String?, fileName: String) {
-        viewModelScope.launch { ramadanPrefs.setSahurCustomAudio(uri, fileName) }
+        viewModelScope.launch { ramadanStore.setSahurCustomAudio(uri, fileName) }
     }
 
     fun updateImsak(enabled: Boolean, vibrateOnly: Boolean) {
-        viewModelScope.launch { ramadanPrefs.updateImsak(enabled, vibrateOnly) }
+        viewModelScope.launch { ramadanStore.updateImsak(enabled, vibrateOnly) }
     }
 
     fun setImsakCustomAudio(uri: String?, fileName: String) {
-        viewModelScope.launch { ramadanPrefs.setImsakCustomAudio(uri, fileName) }
+        viewModelScope.launch { ramadanStore.setImsakCustomAudio(uri, fileName) }
     }
 
     fun updateIftar(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
-        viewModelScope.launch { ramadanPrefs.updateIftar(enabled, minutesBefore, vibrateOnly) }
+        viewModelScope.launch { ramadanStore.updateIftar(enabled, minutesBefore, vibrateOnly) }
     }
 
     fun setIftarCustomAudio(uri: String?, fileName: String) {
-        viewModelScope.launch { ramadanPrefs.setIftarCustomAudio(uri, fileName) }
+        viewModelScope.launch { ramadanStore.setIftarCustomAudio(uri, fileName) }
     }
 
     fun testRamadanReminder(key: String) {
@@ -238,18 +232,10 @@ class RamadanViewModel(
             AdzanAlarmScheduler.RAMADAN_IMSAK_KEY -> 10
             else -> cfg.iftar.minutesBefore
         }
-        val intent = Intent(appContext, AdzanForegroundService::class.java).apply {
-            action = AdzanForegroundService.ACTION_START_ADZAN
-            putExtra(AdzanForegroundService.EXTRA_PRAYER_NAME, key)
-            putExtra(AdzanForegroundService.EXTRA_MINUTES_BEFORE, minutesBefore)
-        }
-        ContextCompat.startForegroundService(appContext, intent)
+        playbackLauncher.testRamadanReminder(key, minutesBefore)
     }
 
     fun stopReminder() {
-        val intent = Intent(appContext, AdzanForegroundService::class.java).apply {
-            action = AdzanForegroundService.ACTION_STOP_ADZAN
-        }
-        appContext.startService(intent)
+        playbackLauncher.stopActiveReminder()
     }
 }

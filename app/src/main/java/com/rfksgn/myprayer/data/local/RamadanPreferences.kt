@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.map
 
 private val Context.ramadanDataStore by preferencesDataStore(name = "ramadan_settings")
 
-class RamadanPreferences(private val context: Context) {
+class RamadanPreferences(private val context: Context) : RamadanSettingsStore {
 
     companion object {
         private val PREVIEW_MODE_KEY = booleanPreferencesKey("ramadan_preview_mode")
@@ -39,7 +39,7 @@ class RamadanPreferences(private val context: Context) {
         private const val DEFAULT_AUDIO_LABEL = "Notifikasi Default Sistem"
     }
 
-    val configFlow: Flow<RamadanConfig> = context.ramadanDataStore.data.map { prefs ->
+    override val configFlow: Flow<RamadanConfig> = context.ramadanDataStore.data.map { prefs ->
         RamadanConfig(
             previewMode = prefs[PREVIEW_MODE_KEY] ?: true,
             hijriOffsetDays = (prefs[HIJRI_OFFSET_KEY] ?: 0).coerceIn(-2, 2),
@@ -67,15 +67,15 @@ class RamadanPreferences(private val context: Context) {
         )
     }
 
-    suspend fun setPreviewMode(enabled: Boolean) {
+    override suspend fun setPreviewMode(enabled: Boolean) {
         context.ramadanDataStore.edit { it[PREVIEW_MODE_KEY] = enabled }
     }
 
-    suspend fun setHijriOffsetDays(offset: Int) {
+    override suspend fun setHijriOffsetDays(offset: Int) {
         context.ramadanDataStore.edit { it[HIJRI_OFFSET_KEY] = offset.coerceIn(-2, 2) }
     }
 
-    suspend fun updateSahur(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
+    override suspend fun updateSahur(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
         context.ramadanDataStore.edit { prefs ->
             prefs[SAHUR_ENABLED_KEY] = enabled
             prefs[SAHUR_MINUTES_KEY] = minutesBefore
@@ -83,7 +83,7 @@ class RamadanPreferences(private val context: Context) {
         }
     }
 
-    suspend fun setSahurCustomAudio(uriString: String?, fileName: String) {
+    override suspend fun setSahurCustomAudio(uriString: String?, fileName: String) {
         context.ramadanDataStore.edit { prefs ->
             if (uriString == null) {
                 prefs.remove(SAHUR_AUDIO_URI_KEY)
@@ -95,14 +95,14 @@ class RamadanPreferences(private val context: Context) {
         }
     }
 
-    suspend fun updateImsak(enabled: Boolean, vibrateOnly: Boolean) {
+    override suspend fun updateImsak(enabled: Boolean, vibrateOnly: Boolean) {
         context.ramadanDataStore.edit { prefs ->
             prefs[IMSAK_ENABLED_KEY] = enabled
             prefs[IMSAK_VIBRATE_ONLY_KEY] = vibrateOnly
         }
     }
 
-    suspend fun setImsakCustomAudio(uriString: String?, fileName: String) {
+    override suspend fun setImsakCustomAudio(uriString: String?, fileName: String) {
         context.ramadanDataStore.edit { prefs ->
             if (uriString == null) {
                 prefs.remove(IMSAK_AUDIO_URI_KEY)
@@ -114,7 +114,7 @@ class RamadanPreferences(private val context: Context) {
         }
     }
 
-    suspend fun updateIftar(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
+    override suspend fun updateIftar(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
         context.ramadanDataStore.edit { prefs ->
             prefs[IFTAR_ENABLED_KEY] = enabled
             prefs[IFTAR_MINUTES_KEY] = minutesBefore
@@ -122,7 +122,7 @@ class RamadanPreferences(private val context: Context) {
         }
     }
 
-    suspend fun setIftarCustomAudio(uriString: String?, fileName: String) {
+    override suspend fun setIftarCustomAudio(uriString: String?, fileName: String) {
         context.ramadanDataStore.edit { prefs ->
             if (uriString == null) {
                 prefs.remove(IFTAR_AUDIO_URI_KEY)
