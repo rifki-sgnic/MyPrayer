@@ -16,7 +16,15 @@ import com.rfksgn.myprayer.domain.model.RamadanDayLog
 import com.rfksgn.myprayer.domain.model.RamadanDaySchedule
 import com.rfksgn.myprayer.domain.usecase.GetPrayerScheduleUseCase
 import com.rfksgn.myprayer.domain.usecase.GetRamadanScheduleUseCase
+import com.rfksgn.myprayer.presentation.home.HomeMessage
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,9 +32,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 @Immutable
 data class RamadanUiState(
@@ -36,7 +44,12 @@ data class RamadanUiState(
     val imsakiyah: List<RamadanDaySchedule> = emptyList(),
     val logsByDay: Map<Int, RamadanDayLog> = emptyMap(),
     val selectedDay: Int = 1,
-    val selectedSubTab: Int = 0 // 0 = Ibadah, 1 = Imsakiyah
+    val selectedSubTab: Int = 0, // 0 = Ibadah, 1 = Imsakiyah
+    /** Today's and tomorrow's real times, for the Imsak / Berbuka countdown (in preview too). */
+    val today: RamadanDaySchedule? = null,
+    val tomorrow: RamadanDaySchedule? = null,
+    /** A reminder or test is sounding, so the sheet offers Hentikan. */
+    val reminderPlaying: Boolean = false
 ) {
     val isCardVisible: Boolean
         get() = context.isActualRamadan || config.previewMode
@@ -81,45 +94,63 @@ class RamadanViewModel(
     private val _uiState = MutableStateFlow(RamadanUiState())
     val uiState: StateFlow<RamadanUiState> = _uiState.asStateFlow()
 
+    private val _messages = Channel<HomeMessage>(Channel.BUFFERED)
+    /** Undo for a reminder switched off, shown through Home's snackbar host. */
+    val messages: Flow<HomeMessage> = _messages.receiveAsFlow()
+
     private var hasUserSelectedDay = false
 
     init {
+        viewModelScope.launch {
+            playbackLauncher.isPlaying.collect { playing -> _uiState.update { it.copy(reminderPlaying = playing) } }
+        }
         observeScheduleAndConfig()
         observeYearLogs()
+    }
+
+    /** Today's date, again just after each midnight, so a ViewModel kept overnight moves to the new day. */
+    private fun dateFlow(): Flow<LocalDate> = flow {
+        while (true) {
+            emit(LocalDate.now())
+            val untilMidnight = Duration.between(LocalDateTime.now(), LocalDate.now().plusDays(1).atStartOfDay())
+            delay(untilMidnight.toMillis() + 1_000)
+        }
     }
 
     private fun observeScheduleAndConfig() {
         viewModelScope.launch {
             combine(
                 locationStore.locationFlow,
-                ramadanStore.configFlow
-            ) { savedLoc, config ->
-                val context = getRamadanSchedule.resolveContext(config.hijriOffsetDays)
+                ramadanStore.configFlow,
+                dateFlow()
+            ) { savedLoc, config, date ->
+                val context = getRamadanSchedule.resolveContext(config.hijriOffsetDays, date)
                 val imsakiyah = getRamadanSchedule(
                     latitude = savedLoc.latitude,
                     longitude = savedLoc.longitude,
                     ramadanStartDate = context.ramadanStartDate
                 )
-                val todaySchedule = getPrayerSchedule(savedLoc.latitude, savedLoc.longitude, LocalDate.now())
+                val todaySchedule = getPrayerSchedule(savedLoc.latitude, savedLoc.longitude, date)
                 alarmScheduler.scheduleRamadanAlarms(
                     todaySchedule = todaySchedule,
                     latitude = savedLoc.latitude,
                     longitude = savedLoc.longitude,
                     config = config
                 )
-                Triple(savedLoc.cityName, config, context to imsakiyah)
-            }.collect { (cityName, config, pair) ->
-                val (context, imsakiyah) = pair
-                _uiState.update { state ->
+                val (today, tomorrow) = getRamadanSchedule(savedLoc.latitude, savedLoc.longitude, date, days = 2)
+                val apply = { state: RamadanUiState ->
                     state.copy(
                         config = config,
                         context = context,
-                        locationName = cityName,
+                        locationName = savedLoc.cityName,
                         imsakiyah = imsakiyah,
-                        selectedDay = if (hasUserSelectedDay) state.selectedDay else context.currentDay
+                        selectedDay = if (hasUserSelectedDay) state.selectedDay else context.currentDay,
+                        today = today,
+                        tomorrow = tomorrow
                     )
                 }
-            }
+                apply
+            }.collect { apply -> _uiState.update(apply) }
         }
     }
 
@@ -202,7 +233,11 @@ class RamadanViewModel(
     }
 
     fun updateSahur(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
+        val before = _uiState.value.config.sahur
         viewModelScope.launch { ramadanStore.updateSahur(enabled, minutesBefore, vibrateOnly) }
+        offerUndo(before.enabled && !enabled, "Alarm Sahur dinonaktifkan") {
+            updateSahur(true, before.minutesBefore, before.vibrateOnly)
+        }
     }
 
     fun setSahurCustomAudio(uri: String?, fileName: String) {
@@ -210,7 +245,11 @@ class RamadanViewModel(
     }
 
     fun updateImsak(enabled: Boolean, vibrateOnly: Boolean) {
+        val before = _uiState.value.config.imsak
         viewModelScope.launch { ramadanStore.updateImsak(enabled, vibrateOnly) }
+        offerUndo(before.enabled && !enabled, "Pengingat Imsak dinonaktifkan") {
+            updateImsak(true, before.vibrateOnly)
+        }
     }
 
     fun setImsakCustomAudio(uri: String?, fileName: String) {
@@ -218,7 +257,16 @@ class RamadanViewModel(
     }
 
     fun updateIftar(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {
+        val before = _uiState.value.config.iftar
         viewModelScope.launch { ramadanStore.updateIftar(enabled, minutesBefore, vibrateOnly) }
+        offerUndo(before.enabled && !enabled, "Pengingat berbuka dinonaktifkan") {
+            updateIftar(true, before.minutesBefore, before.vibrateOnly)
+        }
+    }
+
+    // A switch that silences a reminder announces itself and offers undo (DESIGN.md Do's).
+    private fun offerUndo(silenced: Boolean, text: String, undo: () -> Unit) {
+        if (silenced) viewModelScope.launch { _messages.send(HomeMessage(text, "Urungkan", undo)) }
     }
 
     fun setIftarCustomAudio(uri: String?, fileName: String) {

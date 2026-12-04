@@ -1,75 +1,171 @@
 package com.rfksgn.myprayer.presentation.ramadan
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.rfksgn.myprayer.EmphasizedEasing
+import com.rfksgn.myprayer.core.alarm.AdzanAlarmScheduler
 import com.rfksgn.myprayer.domain.model.FastingStatus
-import com.rfksgn.myprayer.domain.model.RamadanDayLog
-import com.rfksgn.myprayer.domain.model.RamadanDaySchedule
 import com.rfksgn.myprayer.presentation.home.localZoneLabel
 import com.rfksgn.myprayer.ui.theme.SkyStone
+import com.rfksgn.myprayer.ui.theme.Tnum
 import com.rfksgn.myprayer.ui.theme.badge
-import com.rfksgn.myprayer.ui.theme.brassText
 import com.rfksgn.myprayer.ui.theme.prayerSkyColors
+import kotlinx.coroutines.delay
+import java.time.LocalTime
 
+/** Strong ease-out for UI that responds to a touch: moves at once, settles softly. */
+internal val ResponseEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+
+/** Strong ease-in-out for something already on screen moving to a new place: the bell, the day ring. */
+internal val TravelEasing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
+
+/** Sections that open under a switch: in at 220ms, out faster at 160ms. */
+internal val RevealEnter: EnterTransition =
+    expandVertically(tween(220, easing = ResponseEasing), expandFrom = Alignment.Top) +
+        fadeIn(tween(180, delayMillis = 40))
+internal val RevealExit: ExitTransition =
+    shrinkVertically(tween(160, easing = ResponseEasing), shrinkTowards = Alignment.Top) + fadeOut(tween(90))
+
+/** Press feedback for the screen's own tiles: settles to 96% while held, springs back on release. */
+@Composable
+internal fun rememberPressScale(interaction: InteractionSource): Float {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(if (pressed) 100 else 160, easing = ResponseEasing),
+        label = "pressScale"
+    )
+    return scale
+}
+
+/**
+ * Single choice as a Material segmented row: Cypress Mist and a check mark the choice, so it never rests on
+ * colour alone. [idleIcon] gives an unselected segment its own glyph (Suara / Getar).
+ */
+@Composable
+internal fun <T> ChoiceRow(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    idleIcon: ((T) -> ImageVector)? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    SingleChoiceSegmentedButtonRow(modifier) {
+        options.forEachIndexed { index, option ->
+            val active = option == selected
+            SegmentedButton(
+                selected = active,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = scheme.secondaryContainer,
+                    activeContentColor = scheme.onSecondaryContainer,
+                    activeBorderColor = scheme.outline,
+                    inactiveContainerColor = scheme.surface,
+                    inactiveContentColor = scheme.onSurfaceVariant,
+                    inactiveBorderColor = scheme.outline
+                ),
+                icon = {
+                    SegmentedButtonDefaults.Icon(
+                        active = active,
+                        inactiveContent = idleIcon?.let { iconFor ->
+                            { Icon(iconFor(option), contentDescription = null, modifier = Modifier.size(SegmentedButtonDefaults.IconSize)) }
+                        }
+                    )
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = label(option),
+                    style = MaterialTheme.typography.labelLarge.merge(Tnum),
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Index of the pinned tab row in the list: header, arc, tabs. */
+private const val TabsIndex = 2
+
+/**
+ * Ruang Ramadhan as one scroll: the title, the fasting arc, then the Hari ini / Imsakiyah tabs, pinned under
+ * the status bar. Hari ini is the selected day's timeline, the two all-day ibadah and the 30-day ledger;
+ * Imsakiyah is the month's table. Reminder settings open in a sheet from their moment on the timeline.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun RamadanScreen(
     uiState: RamadanUiState,
@@ -100,598 +196,272 @@ fun RamadanScreen(
     val scheme = remember(baseScheme) {
         if (isDark) baseScheme else baseScheme.copy(onSurfaceVariant = SkyStone)
     }
-    val (skyTarget, _) = prayerSkyColors(nextPrayerName, isDark)
-    val sky by key(isDark) {
-        animateColorAsState(skyTarget, tween(800), label = "ramadanSky")
-    }
+    val (skyTarget, bodyTarget) = prayerSkyColors(nextPrayerName, isDark)
+    val sky by key(isDark) { animateColorAsState(skyTarget, tween(800), label = "ramadanSky") }
+    val body by key(isDark) { animateColorAsState(bodyTarget, tween(800), label = "ramadanSun") }
     val zoneLabel = remember { localZoneLabel() }
+    // One tick a second, on the second; drives the countdown, the sun and the timeline's now dot
+    val now = produceState(LocalTime.now()) {
+        while (true) {
+            delay(1000L - System.currentTimeMillis() % 1000L)
+            value = LocalTime.now()
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val hScroll = rememberScrollState()
+    val columns = rememberImsakiyahColumns()
+    var openReminder by rememberSaveable { mutableStateOf<ReminderKey?>(null) }
+    // Once the bell on the reminder sheet's scale has been moved, it stops rocking to show that it can
+    var scaleLearned by rememberSaveable { mutableStateOf(false) }
+
+    // Shared axis on a tab change: the new page slides 10% in from the side it lies on as it fades in
+    val tab = uiState.selectedSubTab
+    val tabProgress = remember { Animatable(1f) }
+    var tabDir by remember { mutableStateOf(1) }
+    var shownTab by remember { mutableStateOf(tab) }
+    LaunchedEffect(tab) {
+        if (tab == shownTab) return@LaunchedEffect
+        tabDir = if (tab > shownTab) 1 else -1
+        shownTab = tab
+        // Keep the tabs where the reader left them rather than dropping them into the other page's scroll
+        if (listState.firstVisibleItemIndex > TabsIndex) listState.scrollToItem(TabsIndex)
+        tabProgress.snapTo(0f)
+        tabProgress.animateTo(1f, tween(250, easing = EmphasizedEasing))
+    }
+    val page = Modifier.graphicsLayer {
+        val p = tabProgress.value
+        translationX = tabDir * (1f - p) * size.width * 0.1f
+        alpha = ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
+    }
+
+    val day = uiState.selectedDay
+    // A day change, from the arrows or the ledger, nudges the day's sections in from the side the day lies on.
+    // Skipped while a tab change plays (an Imsakiyah row changes both), so the two never stack.
+    val dayProgress = remember { Animatable(1f) }
+    var dayDir by remember { mutableStateOf(1) }
+    var shownDay by remember { mutableStateOf(day) }
+    LaunchedEffect(day) {
+        if (day == shownDay) return@LaunchedEffect
+        dayDir = if (day > shownDay) 1 else -1
+        shownDay = day
+        if (tab != 0 || tabProgress.isRunning) return@LaunchedEffect
+        dayProgress.snapTo(0f)
+        dayProgress.animateTo(1f, tween(200, easing = ResponseEasing))
+    }
+    val dayPage = page.graphicsLayer {
+        val p = dayProgress.value
+        translationX = dayDir * (1f - p) * 24.dp.toPx()
+        alpha = 0.35f + 0.65f * p
+    }
+    val schedule = uiState.imsakiyah.getOrNull(day - 1)
+    val isToday = uiState.context.isActualRamadan && day == uiState.context.currentDay
+    val isPastDay = uiState.context.isActualRamadan && day < uiState.context.currentDay
+
+    val actions = mapOf(
+        ReminderKey.SAHUR to ReminderActions(onUpdateSahur, onSahurAudioSelected) { onTestReminder(AdzanAlarmScheduler.RAMADAN_SAHUR_KEY) },
+        ReminderKey.IMSAK to ReminderActions({ on, _, vibrate -> onUpdateImsak(on, vibrate) }, onImsakAudioSelected) { onTestReminder(AdzanAlarmScheduler.RAMADAN_IMSAK_KEY) },
+        ReminderKey.IFTAR to ReminderActions(onUpdateIftar, onIftarAudioSelected) { onTestReminder(AdzanAlarmScheduler.RAMADAN_IFTAR_KEY) }
+    )
 
     MaterialTheme(colorScheme = scheme) {
         val background = scheme.background
-        Column(
+        val type = MaterialTheme.typography
+        Box(
             modifier = modifier
                 .fillMaxSize()
                 .drawBehind {
                     drawRect(background)
-                    val skyHeight = 240.dp.toPx()
-                    drawRect(
-                        Brush.verticalGradient(listOf(sky, background), startY = 0f, endY = skyHeight),
-                        size = size.copy(height = minOf(size.height, skyHeight))
-                    )
+                    // The sky belongs to the top of the page and scrolls away with it
+                    if (listState.firstVisibleItemIndex == 0) {
+                        val skyHeight = 320.dp.toPx()
+                        val top = -listState.firstVisibleItemScrollOffset.toFloat()
+                        drawRect(
+                            Brush.verticalGradient(listOf(sky, background), startY = top, endY = top + skyHeight),
+                            size = size.copy(height = (top + skyHeight).coerceIn(0f, size.height))
+                        )
+                    }
                 }
-                .statusBarsPadding()
-                .navigationBarsPadding()
         ) {
-            Row(
+            LazyColumn(
+                state = listState,
+                // No top padding: a pinned header sticks at the padding's edge and would leave a gap above it
+                contentPadding = PaddingValues(
+                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 40.dp
+                ),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .statusBarsPadding()
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Kembali ke Jadwal",
-                        tint = scheme.onSurface
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Ramadhan ${uiState.context.hijriYear} H",
-                            style = TextStyle(
-                                fontSize = 20.sp,
-                                lineHeight = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = scheme.onSurface,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        if (!uiState.context.isActualRamadan && uiState.config.previewMode) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = scheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = "PREVIEW",
-                                    style = MaterialTheme.typography.badge,
-                                    color = scheme.primary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = "${uiState.locationName} · $zoneLabel",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            SubTabBar(
-                selectedIndex = uiState.selectedSubTab,
-                onSelect = onSelectSubTab,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-            )
-
-            AnimatedContent(
-                targetState = uiState.selectedSubTab,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                label = "ramadanSubTab",
-                modifier = Modifier.weight(1f)
-            ) { tab ->
-                if (tab == 0) {
-                    RamadanIbadahTab(
-                        uiState = uiState,
-                        onSelectDay = onSelectDay,
-                        onSetFastingStatus = onSetFastingStatus,
-                        onTogglePrayer = onTogglePrayer,
-                        onToggleTarawih = onToggleTarawih,
-                        onToggleQuran = onToggleQuran,
-                        onToggleSahur = onToggleSahur,
-                        onToggleDhikrCharity = onToggleDhikrCharity,
-                        onOpenQuranTab = onOpenQuranTab,
-                        onUpdateSahur = onUpdateSahur,
-                        onSahurAudioSelected = onSahurAudioSelected,
-                        onUpdateImsak = onUpdateImsak,
-                        onImsakAudioSelected = onImsakAudioSelected,
-                        onUpdateIftar = onUpdateIftar,
-                        onIftarAudioSelected = onIftarAudioSelected,
-                        onTestReminder = onTestReminder,
-                        onStopReminder = onStopReminder
-                    )
-                } else {
-                    RamadanImsakiyahTab(
-                        uiState = uiState,
-                        zoneLabel = zoneLabel,
-                        onSetHijriOffset = onSetHijriOffset,
-                        onRowClick = { day ->
-                            onSelectDay(day)
-                            onSelectSubTab(0)
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SubTabBar(
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    val tabs = listOf("Ibadah & Progres", "Imsakiyah 30 Hari")
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(scheme.surfaceVariant)
-            .padding(3.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        tabs.forEachIndexed { index, label ->
-            val selected = selectedIndex == index
-            val fill by animateColorAsState(
-                targetValue = if (selected) scheme.primary else Color.Transparent,
-                animationSpec = tween(180),
-                label = "subTabFill"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 42.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(fill)
-                    .selectable(
-                        selected = selected,
-                        role = Role.Tab,
-                        onClick = { onSelect(index) }
-                    )
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RamadanIbadahTab(
-    uiState: RamadanUiState,
-    onSelectDay: (Int) -> Unit,
-    onSetFastingStatus: (Int, FastingStatus) -> Unit,
-    onTogglePrayer: (Int, String) -> Unit,
-    onToggleTarawih: (Int) -> Unit,
-    onToggleQuran: (Int) -> Unit,
-    onToggleSahur: (Int) -> Unit,
-    onToggleDhikrCharity: (Int) -> Unit,
-    onOpenQuranTab: () -> Unit,
-    onUpdateSahur: (Boolean, Int, Boolean) -> Unit,
-    onSahurAudioSelected: (String?, String) -> Unit,
-    onUpdateImsak: (Boolean, Boolean) -> Unit,
-    onImsakAudioSelected: (String?, String) -> Unit,
-    onUpdateIftar: (Boolean, Int, Boolean) -> Unit,
-    onIftarAudioSelected: (String?, String) -> Unit,
-    onTestReminder: (String) -> Unit,
-    onStopReminder: () -> Unit
-) {
-    val selectedDaySchedule = uiState.imsakiyah.getOrNull(uiState.selectedDay - 1)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        ContributionGridCard(
-            uiState = uiState,
-            onSelectDay = onSelectDay
-        )
-
-        DailyChecklistCard(
-            dayLog = uiState.selectedLog,
-            daySchedule = selectedDaySchedule,
-            isCurrentDay = uiState.context.isActualRamadan && uiState.selectedDay == uiState.context.currentDay,
-            onSetFastingStatus = { status -> onSetFastingStatus(uiState.selectedDay, status) },
-            onTogglePrayer = { prayer -> onTogglePrayer(uiState.selectedDay, prayer) },
-            onToggleTarawih = { onToggleTarawih(uiState.selectedDay) },
-            onToggleQuran = { onToggleQuran(uiState.selectedDay) },
-            onToggleSahur = { onToggleSahur(uiState.selectedDay) },
-            onToggleDhikrCharity = { onToggleDhikrCharity(uiState.selectedDay) },
-            onOpenQuranTab = onOpenQuranTab
-        )
-
-        RamadanAlarmsCard(
-            config = uiState.config,
-            onUpdateSahur = onUpdateSahur,
-            onSahurAudioSelected = onSahurAudioSelected,
-            onUpdateImsak = onUpdateImsak,
-            onImsakAudioSelected = onImsakAudioSelected,
-            onUpdateIftar = onUpdateIftar,
-            onIftarAudioSelected = onIftarAudioSelected,
-            onTestReminder = onTestReminder,
-            onStopReminder = onStopReminder
-        )
-
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun DailyChecklistCard(
-    dayLog: RamadanDayLog,
-    daySchedule: RamadanDaySchedule?,
-    isCurrentDay: Boolean,
-    onSetFastingStatus: (FastingStatus) -> Unit,
-    onTogglePrayer: (String) -> Unit,
-    onToggleTarawih: () -> Unit,
-    onToggleQuran: () -> Unit,
-    onToggleSahur: () -> Unit,
-    onToggleDhikrCharity: () -> Unit,
-    onOpenQuranTab: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    val prayers = listOf(
-        "Subuh" to dayLog.fajrDone,
-        "Dzuhur" to dayLog.dhuhrDone,
-        "Ashar" to dayLog.asrDone,
-        "Maghrib" to dayLog.maghribDone,
-        "Isya" to dayLog.ishaDone
-    )
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = scheme.surface,
-        border = BorderStroke(1.dp, scheme.outline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Ramadhan Hari ke-${dayLog.ramadanDay}",
-                            style = TextStyle(
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = scheme.onSurface
-                        )
-                        if (isCurrentDay) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = scheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = "HARI INI",
-                                    style = MaterialTheme.typography.badge,
-                                    color = scheme.primary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    if (daySchedule != null) {
-                        Text(
-                            text = "${daySchedule.dayOfWeekShort}, ${daySchedule.gregorianShort}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = scheme.secondaryContainer
-                ) {
-                    Text(
-                        text = "${dayLog.completedItems}/${dayLog.totalItems}",
-                        style = TextStyle(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = scheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-
-            if (daySchedule != null) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = scheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                item(key = "header") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(start = 8.dp, end = 20.dp, top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MiniTimeReadout("Imsak", daySchedule.imsak)
-                        MiniTimeReadout("Subuh", daySchedule.fajr)
-                        MiniTimeReadout("Maghrib", daySchedule.maghrib, highlight = true)
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Status Puasa",
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(scheme.surfaceVariant)
-                        .padding(3.dp)
-                        .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    listOf(
-                        FastingStatus.FASTING,
-                        FastingStatus.EXCUSED,
-                        FastingStatus.NONE
-                    ).forEach { status ->
-                        val selected = dayLog.fastingStatus == status
-                        val fill by animateColorAsState(
-                            targetValue = when {
-                                selected && status == FastingStatus.EXCUSED -> scheme.secondary
-                                selected -> scheme.primary
-                                else -> Color.Transparent
-                            },
-                            animationSpec = tween(150),
-                            label = "fastingPill"
-                        )
-                        val textColor = when {
-                            selected && status == FastingStatus.EXCUSED -> scheme.onSecondary
-                            selected -> scheme.onPrimary
-                            else -> scheme.onSurfaceVariant
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali ke Jadwal", tint = scheme.onSurface)
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(fill)
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = { onSetFastingStatus(status) }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Spacer(Modifier.width(4.dp))
+                        Column(Modifier.weight(1f)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Ramadhan ${uiState.context.hijriYear} H",
+                                    style = type.headlineSmall.merge(Tnum),
+                                    fontWeight = FontWeight.Bold,
+                                    color = scheme.onSurface,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                                if (!uiState.context.isActualRamadan && uiState.config.previewMode) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = scheme.secondaryContainer) {
+                                        Text(
+                                            text = "PREVIEW",
+                                            style = type.badge,
+                                            color = scheme.primary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                text = status.label,
-                                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                                color = textColor
-                            )
-                        }
-                    }
-                }
-                if (dayLog.fastingStatus == FastingStatus.EXCUSED) {
-                    Text(
-                        text = "Hari udzur dicatat otomatis ke hitungan Qadha.",
-                        style = TextStyle(fontSize = 12.sp),
-                        color = scheme.brassText
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Shalat Wajib",
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "${dayLog.prayersCompletedCount}/5",
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    prayers.forEach { (name, done) ->
-                        val fill by animateColorAsState(
-                            targetValue = if (done) scheme.primary else scheme.surfaceVariant,
-                            animationSpec = tween(150),
-                            label = "prayerChip_$name"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(fill)
-                                .clickable(role = Role.Checkbox) { onTogglePrayer(name) }
-                                .semantics {
-                                    contentDescription = "Shalat $name: ${if (done) "selesai" else "belum"}"
+                                text = buildString {
+                                    if (uiState.context.isActualRamadan) append("Hari ke-${uiState.context.currentDay} · ")
+                                    append("${uiState.locationName} · $zoneLabel")
                                 },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = name,
-                                style = TextStyle(
-                                    fontSize = 11.sp,
-                                    fontWeight = if (done) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (done) scheme.onPrimary else scheme.onSurfaceVariant,
-                                maxLines = 1
+                                style = type.labelMedium.merge(Tnum),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
-            }
 
-            HorizontalDivider(color = scheme.outline.copy(alpha = 0.5f))
+                item(key = "arc") {
+                    val today = uiState.today
+                    if (today != null) {
+                        FastingArcHero(
+                            today = today,
+                            tomorrow = uiState.tomorrow,
+                            now = now,
+                            body = body,
+                            zoneLabel = zoneLabel,
+                            modifier = Modifier.padding(top = 20.dp)
+                        )
+                    }
+                }
 
-            Column {
-                IbadahToggleRow(
-                    title = "Membaca Al-Quran",
-                    subtitle = "Otomatis tercentang saat membaca di tab Al-Quran",
-                    checked = dayLog.quranDone,
-                    onToggle = onToggleQuran,
-                    trailingAction = {
-                        TextButton(
-                            onClick = onOpenQuranTab,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                // The Imsakiyah column header rides with the tabs: a list pins one header at a time
+                stickyHeader(key = "tabs") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .drawBehind { drawRect(background) }
+                            .padding(top = 20.dp)
+                    ) {
+                        PrimaryTabRow(
+                            selectedTabIndex = tab,
+                            containerColor = background,
+                            contentColor = scheme.primary,
+                            divider = { HorizontalDivider(color = scheme.outline) },
+                            modifier = Modifier.padding(horizontal = 20.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Baca",
-                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                                color = scheme.primary
+                            listOf("Hari ini", "Imsakiyah").forEachIndexed { index, label ->
+                                Tab(
+                                    selected = tab == index,
+                                    onClick = { onSelectSubTab(index) },
+                                    selectedContentColor = scheme.primary,
+                                    unselectedContentColor = scheme.onSurfaceVariant,
+                                    text = { Text(text = label, style = type.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                )
+                            }
+                        }
+                        if (tab == 1) {
+                            Box(page) { ImsakiyahHeader(columns, hScroll) }
+                        }
+                    }
+                }
+
+                if (tab == 0) {
+                    item(key = "day") {
+                        DayHeader(
+                            dayLog = uiState.selectedLog,
+                            daySchedule = schedule,
+                            isToday = isToday,
+                            onSelectDay = onSelectDay,
+                            onSetFastingStatus = { onSetFastingStatus(day, it) },
+                            modifier = dayPage.padding(start = 20.dp, end = 20.dp, top = 24.dp)
+                        )
+                    }
+                    if (schedule != null) {
+                        item(key = "timeline") {
+                            DayTimeline(
+                                schedule = schedule,
+                                dayLog = uiState.selectedLog,
+                                config = uiState.config,
+                                isToday = isToday,
+                                isPastDay = isPastDay,
+                                now = now,
+                                onTogglePrayer = { onTogglePrayer(day, it) },
+                                onToggleSahur = { onToggleSahur(day) },
+                                onToggleTarawih = { onToggleTarawih(day) },
+                                onOpenReminder = { openReminder = it },
+                                onSetReminderEnabled = { key, on ->
+                                    val config = uiState.config
+                                    actions.getValue(key).update(on, key.minutes(config), key.item(config).vibrateOnly)
+                                },
+                                modifier = dayPage.padding(start = 20.dp, end = 20.dp, top = 28.dp)
                             )
                         }
                     }
-                )
-                HorizontalDivider(color = scheme.outline.copy(alpha = 0.5f))
-                IbadahToggleRow(
-                    title = "Shalat Tarawih / Witir",
-                    subtitle = null,
-                    checked = dayLog.tarawihDone,
-                    onToggle = onToggleTarawih
-                )
-                HorizontalDivider(color = scheme.outline.copy(alpha = 0.5f))
-                IbadahToggleRow(
-                    title = "Makan Sahur",
-                    subtitle = null,
-                    checked = dayLog.sahurDone,
-                    onToggle = onToggleSahur
-                )
-                HorizontalDivider(color = scheme.outline.copy(alpha = 0.5f))
-                IbadahToggleRow(
-                    title = "Dzikir / Sedekah",
-                    subtitle = null,
-                    checked = dayLog.dhikrCharityDone,
-                    onToggle = onToggleDhikrCharity
-                )
+                    item(key = "allday") {
+                        AllDayList(
+                            dayLog = uiState.selectedLog,
+                            onToggleQuran = { onToggleQuran(day) },
+                            onToggleDhikrCharity = { onToggleDhikrCharity(day) },
+                            onOpenQuranTab = onOpenQuranTab,
+                            modifier = dayPage.padding(start = 20.dp, end = 20.dp, top = 32.dp)
+                        )
+                    }
+                    item(key = "ledger") {
+                        RamadanLedger(
+                            uiState = uiState,
+                            onSelectDay = onSelectDay,
+                            modifier = page.padding(start = 20.dp, end = 20.dp, top = 40.dp)
+                        )
+                    }
+                } else {
+                    imsakiyahItems(
+                        uiState = uiState,
+                        columns = columns,
+                        hScroll = hScroll,
+                        rowModifier = page,
+                        onRowClick = { row ->
+                            onSelectDay(row)
+                            onSelectSubTab(0)
+                        },
+                        onSetHijriOffset = onSetHijriOffset
+                    )
+                }
             }
         }
-    }
-}
 
-@Composable
-private fun MiniTimeReadout(label: String, time: String, highlight: Boolean = false) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Text(
-            text = label,
-            style = TextStyle(fontSize = 11.sp),
-            color = scheme.onSurfaceVariant
-        )
-        Text(
-            text = time,
-            style = TextStyle(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum"
-            ),
-            color = if (highlight) scheme.primary else scheme.onSurface
-        )
-    }
-}
-
-@Composable
-private fun IbadahToggleRow(
-    title: String,
-    subtitle: String?,
-    checked: Boolean,
-    onToggle: () -> Unit,
-    trailingAction: (@Composable () -> Unit)? = null
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Checkbox, onClick = onToggle)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = if (checked) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (checked) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-            modifier = Modifier.size(22.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = TextStyle(
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = scheme.onSurface
+        openReminder?.let { key ->
+            RamadanReminderSheet(
+                key = key,
+                config = uiState.config,
+                day = schedule,
+                actions = actions.getValue(key),
+                playing = uiState.reminderPlaying,
+                scaleLearned = scaleLearned,
+                onScaleLearned = { scaleLearned = true },
+                onStop = onStopReminder,
+                onDismiss = { openReminder = null }
             )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
-                    color = scheme.onSurfaceVariant
-                )
-            }
         }
-        trailingAction?.invoke()
     }
 }

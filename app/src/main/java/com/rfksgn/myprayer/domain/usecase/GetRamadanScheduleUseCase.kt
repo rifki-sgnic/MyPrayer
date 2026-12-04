@@ -49,13 +49,14 @@ class GetRamadanScheduleUseCase(
         )
     }
 
-    /** Generates a complete 30-day offline Imsakiyah schedule for the given location. */
+    /** Generates an offline Imsakiyah schedule of [days] days (the whole month by default) from [ramadanStartDate]. */
     operator fun invoke(
         latitude: Double,
         longitude: Double,
-        ramadanStartDate: LocalDate
+        ramadanStartDate: LocalDate,
+        days: Int = 30
     ): List<RamadanDaySchedule> {
-        return (1..30).map { dayNumber ->
+        return (1..days).map { dayNumber ->
             val date = ramadanStartDate.plusDays((dayNumber - 1).toLong())
             val schedule = getPrayerSchedule(latitude, longitude, date)
             RamadanDaySchedule(

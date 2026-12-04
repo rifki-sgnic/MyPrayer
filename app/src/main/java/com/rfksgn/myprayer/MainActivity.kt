@@ -186,9 +186,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val snackbarHostState = remember { SnackbarHostState() }
-                LaunchedEffect(homeViewModel, quranViewModel) {
-                    // collectLatest: a newer message replaces the one on screen; Quran's wirid undo shares the host
-                    merge(homeViewModel.messages, quranViewModel.messages).collectLatest { message ->
+                LaunchedEffect(homeViewModel, quranViewModel, ramadanViewModel) {
+                    // collectLatest: a newer message replaces the one on screen; Quran's wirid and Ramadan's reminder undo share the host
+                    merge(homeViewModel.messages, quranViewModel.messages, ramadanViewModel.messages).collectLatest { message ->
                         val result = snackbarHostState.showSnackbar(
                             message = message.text,
                             actionLabel = message.actionLabel,

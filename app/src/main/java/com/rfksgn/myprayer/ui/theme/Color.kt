@@ -27,6 +27,11 @@ val AmberGold = Color(0xFFEAB308)            // Emas menyala
 val CrispWhite = Color(0xFFF3F4F2)           // Teks utama dark mode
 val SageMuted = Color(0xFF8A9991)            // Teks sekunder dark mode
 
+// Reminder sheet — the quieter palette (quietSheet in Theme.kt)
+val QuietMist = Color(0xFFEDF1EE)            // Pilihan terpilih, lebih pucat dari CypressMist
+val QuietMistNight = Color(0xFF17231D)       // Pasangan gelap QuietMist
+val QuietBrassNight = Color(0xFFC4A75A)      // Amber yang diredam untuk malam
+
 // Al-Quran — Malam Hangat: warm, low-glare night page. Dark mode of the Quran tab only (QuranTheme).
 val QuranNightBackground = Color(0xFF10110D)  // Hitam hangat, bukan hijau
 val QuranNightSurface = Color(0xFF181914)

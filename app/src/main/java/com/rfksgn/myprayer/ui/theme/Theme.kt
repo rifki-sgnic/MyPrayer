@@ -111,6 +111,21 @@ val ColorScheme.brassText: Color
     get() = if (secondary == BrassGold) BrassInk else secondary
 
 /**
+ * The reminder sheet's quieter palette: the bell is the one accent, selection is a paler mist with ink words,
+ * and Selesai is tonal (primaryContainer). At night the bright jade and amber step down to soft jade and muted
+ * brass, so the sheet never glows over a dark room.
+ */
+fun ColorScheme.quietSheet(dark: Boolean): ColorScheme = copy(
+    primary = if (dark) QuranNightJade else primary,
+    onPrimary = if (dark) DarkBackground else onPrimary,
+    primaryContainer = if (dark) JadeMist else CypressMist,
+    onPrimaryContainer = if (dark) QuranNightJade else CypressPrimary,
+    secondary = if (dark) QuietBrassNight else secondary,
+    secondaryContainer = if (dark) QuietMistNight else QuietMist,
+    onSecondaryContainer = onSurface
+)
+
+/**
  * The Quran tab's palette: Malam Hangat at night, the light scheme by day, whatever the system theme.
  * `tertiary` is the ayah-end medallion and surah-name colour: cypress by day, amber at night.
  */

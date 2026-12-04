@@ -5,6 +5,8 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.rfksgn.myprayer.core.alarm.AdzanAlarmScheduler
 import com.rfksgn.myprayer.domain.model.ReminderMode
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** DIP: ViewModels trigger test/stop reminders through this interface rather than Android Context/Intent. */
 interface ReminderPlaybackLauncher {
@@ -12,6 +14,9 @@ interface ReminderPlaybackLauncher {
     fun testFridayReminder(minutesBefore: Int)
     fun testRamadanReminder(key: String, minutesBefore: Int)
     fun stopActiveReminder()
+
+    /** Whether a reminder or test is sounding or vibrating right now. */
+    val isPlaying: StateFlow<Boolean>
 }
 
 class AndroidReminderPlaybackLauncher(
@@ -46,6 +51,8 @@ class AndroidReminderPlaybackLauncher(
         }
         ContextCompat.startForegroundService(context, intent)
     }
+
+    override val isPlaying: StateFlow<Boolean> = AdzanForegroundService.isActive.asStateFlow()
 
     override fun stopActiveReminder() {
         val intent = Intent(context, AdzanForegroundService::class.java).apply {

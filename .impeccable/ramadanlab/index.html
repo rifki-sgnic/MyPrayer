@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyPrayer Ramadhan Ledger Lab</title>
+<!-- HTML replica of the bottom of RamadanScreen.kt (AllDayList + RamadanLedger) for impeccable live. 1px = 1dp.
+     The live target is section.ledger. The page script below drives selection for every variant:
+     [data-ledger] host, [data-day] cells, [data-ring] glide ring, [data-sel-text] readouts, [data-scrub] drag,
+     [data-phase-tab] tabs. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --primary: #0F4C3A; --on-primary: #FFFFFF; --secondary: #C59B27; --brass-text: #75580C;
+    --secondary-container: #DDE6E3; --background: #F6F4EF; --surface: #FFFFFF; --surface-variant: #EDE9E0;
+    --on-surface: #181816; --on-surface-variant: #737067; --outline: #E2DDD2;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --primary: #34D399; --on-primary: #052E16; --secondary: #EAB308; --brass-text: #EAB308;
+    --secondary-container: #1C3329; --background: #0A0F0D; --surface: #121A16; --surface-variant: #1A2620;
+    --on-surface: #F3F4F2; --on-surface-variant: #8A9991; --outline: #23332B;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  ::selection { background: var(--secondary-container); color: var(--on-surface); }
+  body { margin: 0; min-height: 100vh; display: grid; justify-items: center; align-content: start; gap: 12px; padding: 20px 0 80px;
+         background: #8b8f8c; font-family: Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .controls { display: flex; gap: 8px; font: 500 12px/16px Roboto; }
+  .controls button { font: inherit; padding: 6px 12px; border-radius: 99px; border: 0; background: #fff; cursor: pointer; }
+  .phone { width: 360px; background: var(--background); color: var(--on-surface); border-radius: 28px; overflow: hidden;
+           box-shadow: 0 10px 40px rgba(0,0,0,.25); padding: 0 20px 48px; font-variant-numeric: tabular-nums; }
+  .fade-top { height: 28px; margin: 0 -20px; background: linear-gradient(var(--background), var(--background)); }
+  h2 { margin: 0; font: 600 16px/24px Roboto; letter-spacing: .15px; }
+  .stitle { display: flex; align-items: flex-end; gap: 8px; padding-bottom: 12px; }
+  .stitle h2 { flex: 1; }
+  .stitle span { font: 500 12px/16px Roboto; letter-spacing: .5px; color: var(--on-surface-variant); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  /* Sepanjang hari (context, not the target) */
+  .allday .item { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 8px 0; }
+  .allday .item + .item { border-top: 1px solid color-mix(in srgb, var(--outline) 60%, transparent); }
+  .allday .box { width: 24px; height: 24px; border-radius: 99px; border: 2px solid var(--on-surface-variant); display: grid; place-items: center; flex: none; }
+  .allday .box.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .allday .txt { flex: 1; }
+  .allday .t { font: 400 16px/24px Roboto; letter-spacing: .5px; }
+  .allday .on + .txt .t { font-weight: 600; }
+  .allday .s { font: 400 12px/16px Roboto; letter-spacing: .4px; color: var(--on-surface-variant); }
+  .allday .baca { font: 700 14px/20px Roboto; color: var(--primary); padding: 10px 12px; }
+
+  /* Current ledger (RamadanLedger) */
+  .ledger { margin-top: 40px; }
+  .ledger .grid { position: relative; display: grid; gap: 14px; }
+  .ledger .phase { display: grid; gap: 6px; }
+  .ledger .plabel { margin: 0; font: 500 11px/16px Roboto; letter-spacing: .5px; color: var(--on-surface-variant); }
+  .ledger .row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
+  .ledger .cell { position: relative; aspect-ratio: 1; border-radius: 6px; display: grid; place-items: center;
+                  font: 500 11px/16px Roboto; letter-spacing: .5px; transition: transform 160ms var(--ease-out); }
+  .ledger .cell:active { transform: scale(.96); transition-duration: 100ms; }
+  .ledger .lv0 { background: var(--surface-variant); }
+  .ledger .lv1 { background: color-mix(in srgb, var(--primary) 30%, transparent); }
+  .ledger .lv2 { background: color-mix(in srgb, var(--primary) 52%, transparent); }
+  .ledger .lv3 { background: color-mix(in srgb, var(--primary) 76%, transparent); color: var(--on-primary); font-weight: 700; }
+  .ledger .lv4 { background: var(--primary); color: var(--on-primary); font-weight: 700; }
+  .ledger .exc { background: color-mix(in srgb, var(--secondary) 22%, transparent); color: var(--brass-text); }
+  .ledger .cell[data-selected], .ledger .cell.today { font-weight: 700; }
+  .ledger .cell.odd::before { content: ""; position: absolute; top: 3px; right: 3px; width: 4px; height: 4px; border-radius: 9px; background: var(--secondary); }
+  .ledger .cell.today::after { content: ""; position: absolute; bottom: 3px; left: 50%; width: 10px; height: 2px; margin-left: -5px; border-radius: 9px; background: var(--secondary); }
+  .ledger .ring { position: absolute; left: -3px; top: -3px; width: calc(var(--w, 0px) + 6px); height: calc(var(--h, 0px) + 6px);
+                  border: 2px solid var(--primary); border-radius: 9px; pointer-events: none;
+                  transform: translate(var(--x, 0px), var(--y, 0px)); transition: transform 240ms var(--ease-out); }
+  .ledger .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 16px;
+                    font: 500 11px/16px Roboto; letter-spacing: .5px; color: var(--on-surface-variant); }
+  .ledger .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .ledger .sw { width: 10px; height: 10px; border-radius: 3px; }
+  .ledger .mk-today { width: 10px; height: 2px; border-radius: 9px; background: var(--secondary); margin-right: 1px; }
+  .ledger .mk-odd { width: 4px; height: 4px; border-radius: 9px; background: var(--secondary); margin-right: 1px; }
+
+  [data-instant] [data-ring], [data-instant] [data-glide], [data-scrubbing] [data-ring], [data-scrubbing] [data-glide] { transition: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    [data-ring], [data-glide] { transition-duration: 0ms !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="controls"><button onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'">Terang / Gelap</button></div>
+  <main class="phone">
+    <div class="fade-top"></div>
+    <section class="allday">
+      <header class="stitle"><h2>Sepanjang hari</h2></header>
+      <div class="item"><span class="box on"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="txt"><div class="t">Membaca Al-Quran</div><div class="s">Otomatis tercentang saat membaca di tab Al-Quran</div></div><button class="baca">Baca</button></div>
+      <div class="item"><span class="box"></span><div class="txt"><div class="t">Dzikir / Sedekah</div></div></div>
+    </section>
+
+      <!-- impeccable-variants-start e76f6154 -->
+      <div data-impeccable-variants="e76f6154" data-impeccable-variant-count="4" style="display: contents">
+        <!-- Original -->
+        <div data-impeccable-variant="original">
+          <section class="ledger" data-ledger data-sel="12">
+            <header class="stitle"><h2>30 hari</h2><span>11 hari tercatat · Qadha 1</span></header>
+            <div class="grid" role="listbox" aria-label="30 hari Ramadhan">
+              <div class="phase"><p class="plabel">Rahmat · 1–10</p><div class="row"><button class="cell lv4" data-day="1" data-title="Hari ke-1" data-date="Senin, 8 Feb" data-state="10 dari 10 ibadah" aria-label="Hari ke-1, Senin, 8 Feb, 10 dari 10 ibadah"><span>1</span></button><button class="cell lv4" data-day="2" data-title="Hari ke-2" data-date="Selasa, 9 Feb" data-state="10 dari 10 ibadah" aria-label="Hari ke-2, Selasa, 9 Feb, 10 dari 10 ibadah"><span>2</span></button><button class="cell lv3" data-day="3" data-title="Hari ke-3" data-date="Rabu, 10 Feb" data-state="8 dari 10 ibadah" aria-label="Hari ke-3, Rabu, 10 Feb, 8 dari 10 ibadah"><span>3</span></button><button class="cell lv4" data-day="4" data-title="Hari ke-4" data-date="Kamis, 11 Feb" data-state="10 dari 10 ibadah" aria-label="Hari ke-4, Kamis, 11 Feb, 10 dari 10 ibadah"><span>4</span></button><button class="cell lv0 exc" data-day="5" data-title="Hari ke-5" data-date="Jumat, 12 Feb" data-state="Udzur" aria-label="Hari ke-5, Jumat, 12 Feb, udzur"><span>5</span></button><button class="cell lv2" data-day="6" data-title="Hari ke-6" data-date="Sabtu, 13 Feb" data-state="5 dari 10 ibadah" aria-label="Hari ke-6, Sabtu, 13 Feb, 5 dari 10 ibadah"><span>6</span></button><button class="cell lv4" data-day="7" data-title="Hari ke-7" data-date="Minggu, 14 Feb" data-state="10 dari 10 ibadah" aria-label="Hari ke-7, Minggu, 14 Feb, 10 dari 10 ibadah"><span>7</span></button><button class="cell lv3" data-day="8" data-title="Hari ke-8" data-date="Senin, 15 Feb" data-state="8 dari 10 ibadah" aria-label="Hari ke-8, Senin, 15 Feb, 8 dari 10 ibadah"><span>8</span></button><button class="cell lv1" data-day="9" data-title="Hari ke-9" data-date="Selasa, 16 Feb" data-state="2 dari 10 ibadah" aria-label="Hari ke-9, Selasa, 16 Feb, 2 dari 10 ibadah"><span>9</span></button><button class="cell lv4" data-day="10" data-title="Hari ke-10" data-date="Rabu, 17 Feb" data-state="10 dari 10 ibadah" aria-label="Hari ke-10, Rabu, 17 Feb, 10 dari 10 ibadah"><span>10</span></button></div></div><div class="phase"><p class="plabel">Maghfirah · 11–20</p><div class="row"><button class="cell lv3" data-day="11" data-title="Hari ke-11" data-date="Kamis, 18 Feb" data-state="8 dari 10 ibadah" aria-label="Hari ke-11, Kamis, 18 Feb, 8 dari 10 ibadah"><span>11</span></button><button class="cell lv2 today" data-day="12" data-title="Hari ke-12" data-date="Jumat, 19 Feb" data-state="5 dari 10 ibadah" aria-label="Hari ke-12, Jumat, 19 Feb, 5 dari 10 ibadah, hari ini"><span>12</span></button><button class="cell lv0 future" data-day="13" data-title="Hari ke-13" data-date="Sabtu, 20 Feb" data-state="Belum tiba" aria-label="Hari ke-13, Sabtu, 20 Feb, belum tiba"><span>13</span></button><button class="cell lv0 future" data-day="14" data-title="Hari ke-14" data-date="Minggu, 21 Feb" data-state="Belum tiba" aria-label="Hari ke-14, Minggu, 21 Feb, belum tiba"><span>14</span></button><button class="cell lv0 future" data-day="15" data-title="Hari ke-15" data-date="Senin, 22 Feb" data-state="Belum tiba" aria-label="Hari ke-15, Senin, 22 Feb, belum tiba"><span>15</span></button><button class="cell lv0 future" data-day="16" data-title="Hari ke-16" data-date="Selasa, 23 Feb" data-state="Belum tiba" aria-label="Hari ke-16, Selasa, 23 Feb, belum tiba"><span>16</span></button><button class="cell lv0 future" data-day="17" data-title="Hari ke-17" data-date="Rabu, 24 Feb" data-state="Belum tiba" aria-label="Hari ke-17, Rabu, 24 Feb, belum tiba"><span>17</span></button><button class="cell lv0 future" data-day="18" data-title="Hari ke-18" data-date="Kamis, 25 Feb" data-state="Belum tiba" aria-label="Hari ke-18, Kamis, 25 Feb, belum tiba"><span>18</span></button><button class="cell lv0 future" data-day="19" data-title="Hari ke-19" data-date="Jumat, 26 Feb" data-state="Belum tiba" aria-label="Hari ke-19, Jumat, 26 Feb, belum tiba"><span>19</span></button><button class="cell lv0 future" data-day="20" data-title="Hari ke-20" data-date="Sabtu, 27 Feb" data-state="Belum tiba" aria-label="Hari ke-20, Sabtu, 27 Feb, belum tiba"><span>20</span></button></div></div><div class="phase"><p class="plabel">Pembebasan · 21–30</p><div class="row"><button class="cell lv0 odd future" data-day="21" data-title="Hari ke-21" data-date="Minggu, 28 Feb" data-state="Belum tiba" aria-label="Hari ke-21, Minggu, 28 Feb, belum tiba, malam ganjil"><span>21</span></button><button class="cell lv0 future" data-day="22" data-title="Hari ke-22" data-date="Senin, 1 Mar" data-state="Belum tiba" aria-label="Hari ke-22, Senin, 1 Mar, belum tiba"><span>22</span></button><button class="cell lv0 odd future" data-day="23" data-title="Hari ke-23" data-date="Selasa, 2 Mar" data-state="Belum tiba" aria-label="Hari ke-23, Selasa, 2 Mar, belum tiba, malam ganjil"><span>23</span></button><button class="cell lv0 future" data-day="24" data-title="Hari ke-24" data-date="Rabu, 3 Mar" data-state="Belum tiba" aria-label="Hari ke-24, Rabu, 3 Mar, belum tiba"><span>24</span></button><button class="cell lv0 odd future" data-day="25" data-title="Hari ke-25" data-date="Kamis, 4 Mar" data-state="Belum tiba" aria-label="Hari ke-25, Kamis, 4 Mar, belum tiba, malam ganjil"><span>25</span></button><button class="cell lv0 future" data-day="26" data-title="Hari ke-26" data-date="Jumat, 5 Mar" data-state="Belum tiba" aria-label="Hari ke-26, Jumat, 5 Mar, belum tiba"><span>26</span></button><button class="cell lv0 odd future" data-day="27" data-title="Hari ke-27" data-date="Sabtu, 6 Mar" data-state="Belum tiba" aria-label="Hari ke-27, Sabtu, 6 Mar, belum tiba, malam ganjil"><span>27</span></button><button class="cell lv0 future" data-day="28" data-title="Hari ke-28" data-date="Minggu, 7 Mar" data-state="Belum tiba" aria-label="Hari ke-28, Minggu, 7 Mar, belum tiba"><span>28</span></button><button class="cell lv0 odd future" data-day="29" data-title="Hari ke-29" data-date="Senin, 8 Mar" data-state="Belum tiba" aria-label="Hari ke-29, Senin, 8 Mar, belum tiba, malam ganjil"><span>29</span></button><button class="cell lv0 future" data-day="30" data-title="Hari ke-30" data-date="Selasa, 9 Mar" data-state="Belum tiba" aria-label="Hari ke-30, Selasa, 9 Mar, belum tiba"><span>30</span></button></div></div>
+              <i class="ring" data-ring aria-hidden="true"></i>
+            </div>
+            <div class="legend"><span class="scale">Sedikit <i class="sw lv0"></i><i class="sw lv1"></i><i class="sw lv2"></i><i class="sw lv3"></i><i class="sw lv4"></i> Penuh</span><span><i class="mk-today"></i>Hari ini</span><span><i class="mk-odd"></i>Malam ganjil</span></div>
+          </section>
+        </div>
+        <!-- Variants: insert below this line -->
+      </div>
+      <!-- impeccable-variants-end e76f6154 -->
+
+  </main>
+<script>
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let writing = false;
+
+  // offset of el inside anchor, ignoring transforms (a pressed cell is scaled; layout offsets are not)
+  function offsetIn(el, anchor) {
+    let x = 0, y = 0, n = el;
+    while (n && n !== anchor) { x += n.offsetLeft; y += n.offsetTop; const p = n.offsetParent;
+      if (p && p !== anchor && !anchor.contains(p)) break; n = p; }
+    return { x, y };
+  }
+
+  function swap(el, text) {
+    if (el.textContent === text) return;
+    el.textContent = text;
+    if (!el.isConnected || el.offsetParent === null) return;
+    el.animate(reduce.matches
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ opacity: 0, filter: 'blur(2px)', transform: 'translateY(3px)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }],
+      { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+  }
+
+  function select(host, d, instant) {
+    writing = true;
+    if (instant) host.setAttribute('data-instant', '');
+    host.dataset.sel = d;
+    host.style.setProperty('--sel', d - 1);
+    // dial: keep the angle continuous so 30 -> 1 turns one step, never the long way round
+    const prev = host.dataset.angle === undefined ? (d - 1) * 12 : parseFloat(host.dataset.angle);
+    const delta = ((((d - 1) * 12 - prev) % 360) + 540) % 360 - 180;
+    host.dataset.angle = prev + delta;
+    host.style.setProperty('--sel-angle', (prev + delta) + 'deg');
+    let cell = null;
+    host.querySelectorAll('[data-day]').forEach(c => {
+      const on = +c.dataset.day === d;
+      c.toggleAttribute('data-selected', on);
+      c.setAttribute('aria-selected', on);
+      if (on && !c.hasAttribute('data-ghost')) cell = c;
+    });
+    if (cell) {
+      host.querySelectorAll('[data-ring]').forEach(ring => {
+        const anchor = ring.offsetParent; if (!anchor) return;
+        const o = offsetIn(cell, anchor);
+        ring.style.setProperty('--x', o.x + 'px'); ring.style.setProperty('--y', o.y + 'px');
+        ring.style.setProperty('--w', cell.offsetWidth + 'px'); ring.style.setProperty('--h', cell.offsetHeight + 'px');
+      });
+      host.querySelectorAll('[data-sel-text]').forEach(el => {
+        const k = el.dataset.selText;
+        swap(el, k === 'day' ? String(d) : (cell.dataset[k] || ''));
+      });
+    }
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => host.removeAttribute('data-instant')));
+    host.dataset.placed = host.offsetWidth;
+    observer.takeRecords();
+    writing = false;
+  }
+
+  function setPhase(host, p, instant) {
+    writing = true;
+    if (instant) host.setAttribute('data-instant', '');
+    host.style.setProperty('--phase', p);
+    host.dataset.phase = p;
+    host.querySelectorAll('[data-phase-tab]').forEach(t => {
+      const on = +t.dataset.phaseTab === p; t.setAttribute('aria-selected', on); t.toggleAttribute('data-on', on);
+    });
+    host.querySelectorAll('[data-phase-pane]').forEach(t => t.toggleAttribute('inert', +t.dataset.phasePane !== p));
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => host.removeAttribute('data-instant')));
+    observer.takeRecords();
+    writing = false;
+  }
+
+  function placeAll() {
+    document.querySelectorAll('[data-ledger]').forEach(host => {
+      if (host.offsetParent === null) { delete host.dataset.placed; return; }
+      if (host.dataset.placed == host.offsetWidth) return;
+      if (host.querySelector('[data-phase-tab]') && host.dataset.phase === undefined)
+        setPhase(host, Math.floor(((+host.dataset.sel || 1) - 1) / 10), true);
+      select(host, +host.dataset.sel || 1, true);
+    });
+  }
+
+  let queued = false;
+  const observer = new MutationObserver(() => {
+    if (writing || queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; placeAll(); });
+  });
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class', 'data-p-layout'] });
+  addEventListener('resize', () => { document.querySelectorAll('[data-ledger]').forEach(h => delete h.dataset.placed); placeAll(); });
+  addEventListener('load', placeAll);
+  document.fonts && document.fonts.ready.then(() => { document.querySelectorAll('[data-ledger]').forEach(h => delete h.dataset.placed); placeAll(); });
+
+  document.addEventListener('click', e => {
+    const tab = e.target.closest('[data-phase-tab]');
+    if (tab) { const h = tab.closest('[data-ledger]'); h && setPhase(h, +tab.dataset.phaseTab); return; }
+    const c = e.target.closest('[data-day]');
+    if (!c) return;
+    const h = c.closest('[data-ledger]');
+    h && select(h, +c.dataset.day);
+  });
+
+  // drag along a scale (x) or around a dial: follows the finger 1:1, no glide while dragging
+  function dayFrom(el, e) {
+    const r = el.getBoundingClientRect();
+    if (el.dataset.scrub === 'dial') {
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      if (Math.hypot(dx, dy) < r.width * 0.25) return null;
+      const a = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+      return Math.min(30, Math.floor(a / 12) + 1);
+    }
+    const t = (e.clientX - r.left) / r.width;
+    return Math.max(1, Math.min(30, Math.floor(t * 30) + 1));
+  }
+  let drag = null;
+  document.addEventListener('pointerdown', e => {
+    const el = e.target.closest('[data-scrub]'); if (!el || drag) return;
+    const host = el.closest('[data-ledger]'); if (!host) return;
+    drag = { el, host, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      drag.moved = true; drag.el.setPointerCapture(e.pointerId); drag.host.setAttribute('data-scrubbing', '');
+    }
+    const d = dayFrom(drag.el, e);
+    if (d && d !== +drag.host.dataset.sel) select(drag.host, d);
+  });
+  const end = e => { if (!drag || e.pointerId !== drag.id) return; drag.host.removeAttribute('data-scrubbing'); drag = null; };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+})();
+</script>
+<!-- impeccable-live-start -->
+<script src="http://localhost:8400/live.js?token=237324dd-d15d-4c7e-99ca-76c67bf41e54"></script>
+<!-- impeccable-live-end -->
+</body>
+</html>

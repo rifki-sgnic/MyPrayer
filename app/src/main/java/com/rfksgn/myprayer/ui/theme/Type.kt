@@ -37,6 +37,9 @@ val Typography = Typography(
     )
 )
 
+/** Tabular figures, merged into a Material role for any number that changes or is compared. */
+val Tnum = TextStyle(fontFeatureSettings = "tnum")
+
 /**
  * The line under the display mark: the next prayer's time and countdown, or Kiblat's turn guidance.
  * Balanced breaks, so a wrap at large font scales never strands one word.

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -42,6 +43,9 @@ class AdzanForegroundService : Service() {
         const val EXTRA_REMINDER_MODE = "EXTRA_REMINDER_MODE"
         const val EXTRA_IS_TEST = "EXTRA_IS_TEST"
         const val EXTRA_MINUTES_BEFORE = "EXTRA_MINUTES_BEFORE"
+
+        /** True from a start until the reminder stops (sound ends, vibration ends, or stopped), for in-app stop buttons. */
+        val isActive = MutableStateFlow(false)
     }
 
     override fun onCreate() {
@@ -78,6 +82,7 @@ class AdzanForegroundService : Service() {
 
         val (initialTitle, initialSubtitle) = specResolver.initialNotificationCopy(prayerName, minutesBefore)
         promoteToForeground(initialTitle, initialSubtitle)
+        isActive.value = true
         acquireWakeLock()
         stopOutputsAndJob()
 
@@ -155,11 +160,13 @@ class AdzanForegroundService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        isActive.value = false
         stopSelf()
     }
 
     override fun onDestroy() {
         stopOutputsAndJob()
+        isActive.value = false
         super.onDestroy()
     }
 }
