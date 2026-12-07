@@ -276,7 +276,6 @@ class MainActivity : ComponentActivity() {
                                     isRamadanOpen = false
                                     selectedTab = 2
                                 },
-                                onSetHijriOffset = ramadanViewModel::setHijriOffsetDays,
                                 onUpdateSahur = ramadanViewModel::updateSahur,
                                 onSahurAudioSelected = ramadanViewModel::setSahurCustomAudio,
                                 onUpdateImsak = ramadanViewModel::updateImsak,

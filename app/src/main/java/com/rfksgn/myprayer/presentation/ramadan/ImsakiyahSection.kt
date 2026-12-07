@@ -14,17 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,10 +35,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -132,14 +124,13 @@ internal fun ImsakiyahHeader(columns: ImsakiyahColumns, hScroll: ScrollState) {
     }
 }
 
-/** Thirty rows, then the start-of-Ramadan correction. A row's tap opens that day's log on the Hari ini tab. */
+/** Thirty rows, then a hint. A row's tap opens that day's log on the Hari ini tab. */
 internal fun LazyListScope.imsakiyahItems(
     uiState: RamadanUiState,
     columns: ImsakiyahColumns,
     hScroll: ScrollState,
     rowModifier: Modifier,
-    onRowClick: (Int) -> Unit,
-    onSetHijriOffset: (Int) -> Unit
+    onRowClick: (Int) -> Unit
 ) {
     items(uiState.imsakiyah, key = { "imsak-${it.ramadanDay}" }) { row ->
         ImsakiyahRow(
@@ -154,51 +145,13 @@ internal fun LazyListScope.imsakiyahItems(
             modifier = rowModifier
         )
     }
-    item(key = "imsak-correction") {
-        Column(rowModifier.padding(horizontal = Gutter).padding(top = 20.dp)) {
-            Text(
-                text = "Ketuk baris untuk membuka catatan hari itu.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            HijriCorrection(uiState.config.hijriOffsetDays, onSetHijriOffset, Modifier.padding(top = 12.dp))
-        }
-    }
-}
-
-@Composable
-private fun HijriCorrection(offset: Int, onSetHijriOffset: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(text = "Awal Ramadhan", style = type.titleSmall, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
-            Text(text = "Sesuaikan dengan hasil Sidang Isbat", style = type.bodySmall, color = scheme.onSurfaceVariant)
-        }
-        FilledTonalIconButton(onClick = { onSetHijriOffset(offset - 1) }, enabled = offset > -2) {
-            Icon(Icons.Filled.Remove, contentDescription = "Mundurkan awal Ramadhan 1 hari", modifier = Modifier.size(18.dp))
-        }
+    item(key = "imsak-hint") {
         Text(
-            text = if (offset > 0) "+$offset hr" else "$offset hr",
-            style = type.labelLarge.merge(Tnum),
-            fontWeight = FontWeight.Bold,
-            color = scheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier
-                .widthIn(min = 44.dp)
-                .semantics {
-                    contentDescription = when {
-                        offset == 0 -> "Tanpa koreksi"
-                        offset > 0 -> "Koreksi maju $offset hari"
-                        else -> "Koreksi mundur ${-offset} hari"
-                    }
-                    liveRegion = LiveRegionMode.Polite
-                }
+            text = "Ketuk baris untuk membuka catatan hari itu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = rowModifier.padding(horizontal = Gutter).padding(top = 20.dp)
         )
-        FilledTonalIconButton(onClick = { onSetHijriOffset(offset + 1) }, enabled = offset < 2) {
-            Icon(Icons.Filled.Add, contentDescription = "Majukan awal Ramadhan 1 hari", modifier = Modifier.size(18.dp))
-        }
     }
 }
 

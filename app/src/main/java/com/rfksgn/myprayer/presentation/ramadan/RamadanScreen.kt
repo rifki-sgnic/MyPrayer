@@ -157,13 +157,13 @@ internal fun <T> ChoiceRow(
     }
 }
 
-/** Index of the pinned tab row in the list: header, arc, tabs. */
+/** Index of the pinned tab row in the list: header, ledger, tabs. */
 private const val TabsIndex = 2
 
 /**
- * Ruang Ramadhan as one scroll: the title, the fasting arc, then the Hari ini / Imsakiyah tabs, pinned under
- * the status bar. Hari ini is the selected day's timeline, the two all-day ibadah and the 30-day ledger;
- * Imsakiyah is the month's table. Reminder settings open in a sheet from their moment on the timeline.
+ * Ruang Ramadhan as one scroll: the title, the 30-day ledger (the month, and the way to pick a day), then the
+ * Hari ini / Imsakiyah tabs, pinned under the status bar. Hari ini is the selected day's timeline and the two
+ * all-day ibadah; Imsakiyah is the month's table. Reminder settings open in a sheet from their moment on the timeline.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -180,7 +180,6 @@ fun RamadanScreen(
     onToggleSahur: (Int) -> Unit,
     onToggleDhikrCharity: (Int) -> Unit,
     onOpenQuranTab: () -> Unit,
-    onSetHijriOffset: (Int) -> Unit,
     onUpdateSahur: (Boolean, Int, Boolean) -> Unit,
     onSahurAudioSelected: (String?, String) -> Unit,
     onUpdateImsak: (Boolean, Boolean) -> Unit,
@@ -196,11 +195,10 @@ fun RamadanScreen(
     val scheme = remember(baseScheme) {
         if (isDark) baseScheme else baseScheme.copy(onSurfaceVariant = SkyStone)
     }
-    val (skyTarget, bodyTarget) = prayerSkyColors(nextPrayerName, isDark)
+    val skyTarget = prayerSkyColors(nextPrayerName, isDark).first
     val sky by key(isDark) { animateColorAsState(skyTarget, tween(800), label = "ramadanSky") }
-    val body by key(isDark) { animateColorAsState(bodyTarget, tween(800), label = "ramadanSun") }
     val zoneLabel = remember { localZoneLabel() }
-    // One tick a second, on the second; drives the countdown, the sun and the timeline's now dot
+    // One tick a second, on the second; drives the timeline's now dot
     val now = produceState(LocalTime.now()) {
         while (true) {
             delay(1000L - System.currentTimeMillis() % 1000L)
@@ -236,24 +234,7 @@ fun RamadanScreen(
     }
 
     val day = uiState.selectedDay
-    // A day change, from the arrows or the ledger, nudges the day's sections in from the side the day lies on.
-    // Skipped while a tab change plays (an Imsakiyah row changes both), so the two never stack.
-    val dayProgress = remember { Animatable(1f) }
-    var dayDir by remember { mutableStateOf(1) }
-    var shownDay by remember { mutableStateOf(day) }
-    LaunchedEffect(day) {
-        if (day == shownDay) return@LaunchedEffect
-        dayDir = if (day > shownDay) 1 else -1
-        shownDay = day
-        if (tab != 0 || tabProgress.isRunning) return@LaunchedEffect
-        dayProgress.snapTo(0f)
-        dayProgress.animateTo(1f, tween(200, easing = ResponseEasing))
-    }
-    val dayPage = page.graphicsLayer {
-        val p = dayProgress.value
-        translationX = dayDir * (1f - p) * 24.dp.toPx()
-        alpha = 0.35f + 0.65f * p
-    }
+    // A day change swaps the day's sections in place: people step through days many times a sitting
     val schedule = uiState.imsakiyah.getOrNull(day - 1)
     val isToday = uiState.context.isActualRamadan && day == uiState.context.currentDay
     val isPastDay = uiState.context.isActualRamadan && day < uiState.context.currentDay
@@ -341,18 +322,12 @@ fun RamadanScreen(
                     }
                 }
 
-                item(key = "arc") {
-                    val today = uiState.today
-                    if (today != null) {
-                        FastingArcHero(
-                            today = today,
-                            tomorrow = uiState.tomorrow,
-                            now = now,
-                            body = body,
-                            zoneLabel = zoneLabel,
-                            modifier = Modifier.padding(top = 20.dp)
-                        )
-                    }
+                item(key = "ledger") {
+                    RamadanLedger(
+                        uiState = uiState,
+                        onSelectDay = onSelectDay,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)
+                    )
                 }
 
                 // The Imsakiyah column header rides with the tabs: a list pins one header at a time
@@ -394,7 +369,7 @@ fun RamadanScreen(
                             isToday = isToday,
                             onSelectDay = onSelectDay,
                             onSetFastingStatus = { onSetFastingStatus(day, it) },
-                            modifier = dayPage.padding(start = 20.dp, end = 20.dp, top = 24.dp)
+                            modifier = page.padding(start = 20.dp, end = 20.dp, top = 24.dp)
                         )
                     }
                     if (schedule != null) {
@@ -414,7 +389,7 @@ fun RamadanScreen(
                                     val config = uiState.config
                                     actions.getValue(key).update(on, key.minutes(config), key.item(config).vibrateOnly)
                                 },
-                                modifier = dayPage.padding(start = 20.dp, end = 20.dp, top = 28.dp)
+                                modifier = page.padding(start = 20.dp, end = 20.dp, top = 28.dp)
                             )
                         }
                     }
@@ -424,14 +399,7 @@ fun RamadanScreen(
                             onToggleQuran = { onToggleQuran(day) },
                             onToggleDhikrCharity = { onToggleDhikrCharity(day) },
                             onOpenQuranTab = onOpenQuranTab,
-                            modifier = dayPage.padding(start = 20.dp, end = 20.dp, top = 32.dp)
-                        )
-                    }
-                    item(key = "ledger") {
-                        RamadanLedger(
-                            uiState = uiState,
-                            onSelectDay = onSelectDay,
-                            modifier = page.padding(start = 20.dp, end = 20.dp, top = 40.dp)
+                            modifier = page.padding(start = 20.dp, end = 20.dp, top = 32.dp)
                         )
                     }
                 } else {
@@ -443,8 +411,7 @@ fun RamadanScreen(
                         onRowClick = { row ->
                             onSelectDay(row)
                             onSelectSubTab(0)
-                        },
-                        onSetHijriOffset = onSetHijriOffset
+                        }
                     )
                 }
             }

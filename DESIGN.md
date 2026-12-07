@@ -261,7 +261,7 @@ The Quran tab has a night scheme of its own: a warm, low-glare page, like readin
 ### Named Rules
 **The Brand Palette Rule.** MyPrayer always renders its own palette. Dynamic Color (Material You) is not supported on any Android version; `MyPrayerTheme` takes no `dynamicColor` parameter.
 
-**The Brass Means Moment Rule.** Gold marks time and alignment: the next prayer, the Hijri date, and the Ka'bah and the aligned shadow on Kiblat. It never fills a large surface. At most it is an outline at 25% opacity, a dot, a line of text or an icon. In Ruang Ramadhan it marks Imsak (its time on the arc, the timeline and the table), the sun on the arc (the sky's body colour, so brass or amber until dusk), the now-dot on the timeline, today in the ledger, the reminder bells while on, and the odd nights of the last ten; an excused day takes a 22% wash. It never marks a selection and never fills a control: selection is always cypress.
+**The Brass Means Moment Rule.** Gold marks time and alignment: the next prayer, the Hijri date, and the Ka'bah and the aligned shadow on Kiblat. It never fills a large surface. At most it is an outline at 25% opacity, a dot, a line of text or an icon. In Ruang Ramadhan it marks Imsak (its time on the timeline and the table), the now-dot on the timeline, today in the ledger, the reminder bells while on, and the odd nights of the last ten; an excused day takes a 22% wash. It never marks a selection and never fills a control: selection is always cypress.
 
 **The Every Role Is Set Rule.** Every Material colour role a component reads must be defined in both schemes, because unset roles fall back to Material's baseline purple. `Theme.kt` sets them all:
 - `secondaryContainer` is Cypress Mist (`jade-mist` in dark). It carries tonal buttons, the slider track and the BERIKUTNYA badge.
@@ -300,7 +300,7 @@ Sizes are in sp. Shared roles live in `ui/theme/Type.kt`, not in screens:
 
 - **Overline** and **Badge** are `MaterialTheme.typography.overline` and `.badge`. The prayer-row time (17sp tabular) is still screen-local and should move into `Type.kt` the same way.
 - **Tnum** (`ui/theme/Tnum`) is tabular figures alone, merged into a Material role (`titleMedium.merge(Tnum)`) wherever a number changes or is compared. Screens pass a weight with `fontWeight =` instead of building a `TextStyle`.
-- Ruang Ramadhan reads Material roles: `headlineSmall` bold for its title; `displayLarge` at 52sp (stepping down to 32sp) for the arc's target name; `subLine` for the countdown line; `titleMedium` semibold for the day and section titles; `titleSmall` semibold for the tabs, group labels and the arc's end times (bold, tabular); `bodyLarge` for timeline moments and ibadah rows (semibold once checked); `labelLarge` tabular for the timeline times and controls; `labelMedium` for meta lines and reminder summaries; `labelSmall` (11sp, the floor) for ledger days, phase labels, the legend and the table header and dates. Imsakiyah times are `readout` in bold (the `imsakiyah-time` token).
+- Ruang Ramadhan reads Material roles: `headlineSmall` bold for its title; `titleMedium` semibold for the day and section titles; `titleSmall` semibold for the tabs and group labels; `bodyLarge` for timeline moments and ibadah rows (semibold once checked); `labelLarge` tabular for the timeline times and controls; `labelMedium` for meta lines and reminder summaries; `labelSmall` (11sp, the floor) for ledger days, phase labels, the legend and the table header and dates. Imsakiyah times are `readout` in bold (the `imsakiyah-time` token).
 
 ## Background
 
@@ -318,7 +318,7 @@ A single column on phones. Jadwal fits one screen and does not scroll: it is two
 
 The Kiblat screen is not scrolled. Like Jadwal, its sky runs under the status bar. The header row sits at the 20dp gutter below the status bar, the stick stands 286dp below the status bar (raised on short screens so its shadow clears the panel), and the guidance panel sits on a fade at the bottom.
 
-Ruang Ramadhan is a full screen over the tabs (the navigation bar slides away), with Jadwal's sky at the top and the 20dp gutter. It is one scroll with no cards: the title row, the fasting arc, then the Hari ini / Imsakiyah tabs, which pin under the status bar. On Imsakiyah the table's column header pins with the tabs (one sticky header holds both). Sections are separated by air (24–40dp) and hairlines. The Imsakiyah table sizes its columns from the real text at the current font scale: the six time columns share the width when they fit and scroll sideways together under a pinned day column when they don't, so nothing is ever clipped.
+Ruang Ramadhan is a full screen over the tabs (the navigation bar slides away), with Jadwal's sky at the top and the 20dp gutter. It is one scroll with no cards: the title row, the 30-day ledger, then the Hari ini / Imsakiyah tabs, which pin under the status bar. On Imsakiyah the table's column header pins with the tabs (one sticky header holds both). Sections are separated by air (24–40dp) and hairlines. The Imsakiyah table sizes its columns from the real text at the current font scale: the six time columns share the width when they fit and scroll sideways together under a pinned day column when they don't, so nothing is ever clipped.
 
 Navigation is a four-item bar (Jadwal, Kiblat, Al-Quran, Setelan) with a 1dp hairline above it, no tonal elevation, and an astrolabe pointer marking the selected tab. There is no tablet or landscape adaptation yet. A navigation rail on expanded widths is the expected path when that is needed.
 
@@ -479,16 +479,15 @@ The phone is an upright stick (tongkat istiwa) on Home's astrolabe plate. On Ras
 - **Motion:** the heading is unwrapped (never spins the long way past north) and follows a no-bounce, low-stiffness spring; the sky and body colours ease over 800ms; the plate is drawn in the draw phase only, so rotation never recomposes.
 
 ### Ruang Ramadhan (signature)
-The fasting day as one instrument reading: a sun arc from Imsak to Maghrib over a single rail of the day's moments, with the month and the Imsakiyah table under it. It shows during Ramadan, or outside it with the preview mode on. It uses the app scheme and Jadwal's sky; there is no palette of its own, and no cards.
+The month on top, the fasting day under it: the 30-day ledger picks the day, then a single rail of that day's moments, with the Imsakiyah table on its own tab. It shows during Ramadan, or outside it with the preview mode on. It uses the app scheme and Jadwal's sky; there is no palette of its own, and no cards.
 - **Entry:** a 16dp section card on Jadwal under the next prayer (a Brass Ink overline "RAMADHAN · HARI KE-{n}", "Imsak {jam} · Berbuka {jam}" in 14sp semibold, today's count in Stone), and a "Buka" row in Setelan. Back returns to where it was opened from.
 - **Sky:** the next prayer's sky (`prayerSkyColors`) fading to the background over 320dp, scrolling away with the top of the page. Secondary text is Sky Stone in light mode.
 - **Title row:** a 48dp back button, "Ramadhan {tahun} H" in `headlineSmall` bold (a heading), the "PREVIEW" badge outside Ramadan, and "Hari ke-{n} · {lokasi} · {zona}" in `labelMedium` Stone on one line. Title and badge wrap rather than squeeze at large text.
-- **Fasting arc (hero):** drawn on a 320 × 172 unit plate that scales with the width (`FastingArc.kt`), 20dp below the title.
-  - The plate: three rings (34, 68, 102 units) in the sun colour at 25%, a horizon hairline in ink at 16%, and the sun's path, a 136-unit half circle dashed (2/5dp) at 50%. The passed share of the fast is drawn over it solid at 2.5dp.
-  - The sun: a 6dp disc with halos of 11dp (18%) and 17dp (8%), at the share of the fast already passed (on the left horizon before Imsak, on the right after Maghrib). Its colour is the sky's body colour, so it reads as dawn brass, dusk orange or the night moon like Jadwal's sun.
-  - The target ("Imsak" before dawn and after Maghrib, "Berbuka" while fasting) sits inside the arc in `displayLarge` at 52sp, one line, stepping down to 32sp rather than leave the chord. A new target rises in over 320ms.
-  - Under the plate, one row: Imsak on the left (label in `labelMedium` Stone, time bold tabular in Brass Ink), the countdown between ("{hh:mm:ss} lagi", the number 17sp semibold ink; "besok" leads it after Maghrib), Maghrib on the right in cypress.
-  - The hero is one merged screen-reader sentence that counts in minutes, not seconds. Only the canvas redraws each second.
+- **30 hari (ledger):** 20dp below the title row, above the tabs: a `titleMedium` heading with "{n} hari tercatat · Qadha {n}" in `labelMedium` Stone, then three rows of ten square cells, one per phase ("Rahmat · 1–10", "Maghfirah · 11–20", "Pembebasan · 21–30" in `labelSmall` Stone), 6dp apart with 14dp between phases.
+  - Cells: 6dp radius, the day in `labelSmall` tabular. The fill is the day's share of its ibadah: Sand / Pine Variant when empty, then primary at 30%, 52%, 76% and 100%; the number is ink, `onPrimary` from 76%. An excused day with nothing logged takes brass at 22% with the number in Brass Ink.
+  - **Selection** is one 2dp cypress ring (9dp radius) standing 3dp clear of the cell, so it reads on every fill. It is a single ring that glides to the new cell (240ms, strong ease-out), never a per-cell state. **Today** is a 10dp × 2dp brass bar under the number; the **odd nights** of the last ten carry a 4dp brass dot top-right.
+  - Cells are about 26–30dp, below the 48dp target; the day header's chevrons are the full-size path. Each cell reads "Hari ke-{n}" with its state ("hari ini, udzur, malam ganjil, 3 dari 10 ibadah" or "belum dicatat") in one selectable group.
+  - The legend: "Sedikit", five 10dp swatches, "Penuh", then "Hari ini" (during Ramadan) and "Malam ganjil", wrapping at large text.
 - **Tabs:** "Hari ini" and "Imsakiyah" on a primary tab row (cypress indicator over a hairline), pinned under the status bar on the page background. Changing tab keeps the tabs where they were rather than jumping into the other page's scroll.
 - **Day header (Hari ini):** "Ramadhan hari ke-{n}" in `titleMedium` semibold (a heading), the "HARI INI" badge on today, "{hari}, {tanggal} · {n} dari {total} ibadah" in `labelMedium` (cypress and "Lengkap" once every item is done), and previous / next 48dp chevrons, the full-size way to change day. Then "Status puasa": a Segmented Choice of Puasa, Udzur and Belum; Udzur reveals "Hari udzur dicatat otomatis ke hitungan Qadha." in Brass Ink.
 - **Day timeline:** one rail from Makan sahur to Tarawih / Witir: Makan sahur (at the sahur alarm's time), Imsak, the five prayers and Tarawih ("Malam").
@@ -506,25 +505,20 @@ The fasting day as one instrument reading: a sun arc from Imsak to Maghrib over 
   - Footer (fixed, under a hairline): "Coba bunyi", a 48dp outlined button that crosses to the Stop Rose "Hentikan" while the reminder sounds (the bell sends a ring every 1.1s meanwhile), and "Selesai", tonal (`primaryContainer`), which closes the sheet; changes are saved as they are made.
   - Silencing a reminder, in the sheet or on the timeline, offers undo in the snackbar. Switching it off in the sheet closes the sheet first, so the snackbar is not under the scrim.
 - **Sepanjang hari:** a `titleMedium` heading over the two ibadah that have no moment: "Membaca Al-Quran" (a `bodySmall` note that reading in the Quran tab ticks it, and a "Baca" text button into the tab) and "Dzikir / Sedekah", as 56dp toggleable rows with the check leading, under a hairline at 60%.
-- **30 hari (ledger):** a `titleMedium` heading with "{n} hari tercatat · Qadha {n}" in `labelMedium` Stone, then three rows of ten square cells, one per phase ("Rahmat · 1–10", "Maghfirah · 11–20", "Pembebasan · 21–30" in `labelSmall` Stone), 6dp apart with 14dp between phases.
-  - Cells: 6dp radius, the day in `labelSmall` tabular. The fill is the day's share of its ibadah: Sand / Pine Variant when empty, then primary at 30%, 52%, 76% and 100%; the number is ink, `onPrimary` from 76%. An excused day with nothing logged takes brass at 22% with the number in Brass Ink.
-  - **Selection** is one 2dp cypress ring (9dp radius) standing 3dp clear of the cell, so it reads on every fill. It is a single ring that glides to the new cell (240ms, strong ease-out), never a per-cell state. **Today** is a 10dp × 2dp brass bar under the number; the **odd nights** of the last ten carry a 4dp brass dot top-right.
-  - Cells are about 26–30dp, below the 48dp target; the day header's chevrons are the full-size path. Each cell reads "Hari ke-{n}" with its state ("hari ini, udzur, malam ganjil, 3 dari 10 ibadah" or "belum dicatat") in one selectable group.
-  - The legend: "Sedikit", five 10dp swatches, "Penuh", then "Hari ini" (during Ramadan) and "Malam ganjil", wrapping at large text.
 - **Imsakiyah table:**
   - The column header is a filled Sand strip (10dp radius): "Hari", then the six prayers in `labelSmall` bold, Imsak in Brass Ink, Maghrib in cypress, the rest Stone. It pins with the tabs.
   - Thirty rows of at least 52dp, separated by hairlines at 50%, with no fill of their own. The day column holds the day number in `imsakiyah-time` (cypress on today) with a 7dp dot in that day's ledger fill, so the table and the ledger read the same month, over the date in `labelSmall`. Times are `imsakiyah-time`: Imsak (Brass Ink) and Maghrib (cypress) bold; Subuh ink; Dzuhur, Ashar and Isya Stone, medium.
   - The selected day takes Cypress Mist at 40% and today at 75% (10dp radius). When the columns overflow, the time cells' cut edge fades over 24dp.
   - A row reads as one sentence (day, date, all six times) and its tap, "buka catatan hari {n}", selects the day and returns to Hari ini.
-  - After the table: "Ketuk baris untuk membuka catatan hari itu." in `bodySmall` Stone, then the start-of-Ramadan correction: "Awal Ramadhan" over "Sesuaikan dengan hasil Sidang Isbat", and two tonal icon buttons around "{±n} hr" in bold tabular, −2 to +2, a polite live region read as "Koreksi maju 1 hari".
+  - After the table: "Ketuk baris untuk membuka catatan hari itu." in `bodySmall` Stone. The start-of-Ramadan correction (Sidang Isbat, −2 to +2 days) lives only in Setelan.
 - **Motion:**
   - Tabs: a shared axis over 250ms with emphasized easing; the new page slides 10% of the width in from its tab's side and fades in after the first 30%.
   - Check: the circle fills in 150ms, then the tick draws itself in 260ms (70ms late, strong ease-out) while the mark settles from 84% (320ms). Unchecking is quicker (110ms).
   - Ledger: the selection ring glides 240ms with a strong ease-out (0.23, 1, 0.32, 1). Nothing else moves on a day change.
   - Press: ledger cells settle to 96% while pressed (100ms) and return over 160ms, on top of the ripple. Material components keep their own feedback.
   - Sections under a switch (the sheet's options and audio row, the Qadha note) expand from the top over 220ms with the strong ease-out, fading in 40ms late, and collapse faster, over 160ms.
-  - The sky and sun colours ease over 800ms when the next prayer changes.
-- **Rule:** brass is for Imsak, the sun, now, today, the bells and the odd nights. Selection is always cypress: the ledger ring, the selected table row, the Segmented Choice and the tab indicator.
+  - The sky colour eases over 800ms when the next prayer changes.
+- **Rule:** brass is for Imsak, now, today, the bells and the odd nights. Selection is always cypress: the ledger ring, the selected table row, the Segmented Choice and the tab indicator.
 
 ## Do's and Don'ts
 

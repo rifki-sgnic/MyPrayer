@@ -109,6 +109,10 @@ internal enum class ReminderKey(val title: String, val lead: String, val minuteO
     }
 }
 
+/** "HH:mm" to seconds after midnight. */
+internal fun String.toSecondOfDay(): Int =
+    split(":").let { (h, m) -> h.toInt() * 3600 + m.toInt() * 60 }
+
 internal fun hhmm(secondOfDay: Int): String {
     val s = Math.floorMod(secondOfDay, 86_400)
     return "%02d:%02d".format(s / 3600, s % 3600 / 60)
