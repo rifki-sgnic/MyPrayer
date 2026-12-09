@@ -3,6 +3,7 @@ package com.rfksgn.myprayer.data.local
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.rfksgn.myprayer.core.widget.PrayerWidgetUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -22,5 +23,6 @@ class ThemePreferences(private val context: Context) : ThemeStore {
 
     override suspend fun setThemeMode(mode: ThemeMode) {
         context.userSettingsDataStore.edit { it[THEME_MODE_KEY] = mode.name }
+        PrayerWidgetUpdater.refreshAsync(context)
     }
 }

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">MyPrayer</string>
+    <string name="widget_prayer_name">Jadwal Sholat</string>
+    <string name="widget_prayer_description">Waktu sholat berikutnya dan hitung mundur untuk layar utama dan layar kunci.</string>
 </resources>

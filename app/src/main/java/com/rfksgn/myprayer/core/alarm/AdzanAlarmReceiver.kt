@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.rfksgn.myprayer.core.service.AdzanForegroundService
+import com.rfksgn.myprayer.core.widget.PrayerWidgetUpdater
 import com.rfksgn.myprayer.data.local.AdzanPreferences
 import com.rfksgn.myprayer.data.local.LocationPreferences
 import com.rfksgn.myprayer.data.local.RamadanPreferences
@@ -25,7 +26,10 @@ class AdzanAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
 
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_TIME_CHANGED) {
+        if (action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_TIME_CHANGED ||
+            action == Intent.ACTION_TIMEZONE_CHANGED
+        ) {
             triggerRescheduleAsync(context)
             return
         }
@@ -54,6 +58,7 @@ class AdzanAlarmReceiver : BroadcastReceiver() {
                     ramadanStore = RamadanPreferences(appCtx),
                     alarmScheduler = AdzanAlarmScheduler(appCtx)
                 ).rescheduleAll()
+                runCatching { PrayerWidgetUpdater.refresh(appCtx) }
             } finally {
                 pendingResult.finish()
             }

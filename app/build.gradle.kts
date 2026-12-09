@@ -83,4 +83,9 @@ dependencies {
     // Murottal playback
     implementation(libs.androidx.media3.exoplayer)
 
+    // Home & Lock Screen Widget (Jetpack Glance)
+    implementation(libs.androidx.glance)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+
 }

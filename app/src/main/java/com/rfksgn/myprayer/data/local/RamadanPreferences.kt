@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.rfksgn.myprayer.core.widget.PrayerWidgetUpdater
 import com.rfksgn.myprayer.domain.model.RamadanAlarmItemConfig
 import com.rfksgn.myprayer.domain.model.RamadanConfig
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +74,7 @@ class RamadanPreferences(private val context: Context) : RamadanSettingsStore {
 
     override suspend fun setHijriOffsetDays(offset: Int) {
         context.ramadanDataStore.edit { it[HIJRI_OFFSET_KEY] = offset.coerceIn(-2, 2) }
+        PrayerWidgetUpdater.refreshAsync(context)
     }
 
     override suspend fun updateSahur(enabled: Boolean, minutesBefore: Int, vibrateOnly: Boolean) {

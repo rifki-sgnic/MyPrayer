@@ -53,9 +53,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rfksgn.myprayer.core.di.AppContainer
 import com.rfksgn.myprayer.core.permission.rememberAdzanReadiness
+import com.rfksgn.myprayer.core.widget.PrayerWidgetUpdater
 import com.rfksgn.myprayer.data.local.SavedLocation
 import com.rfksgn.myprayer.data.local.ThemeMode
 import com.rfksgn.myprayer.presentation.home.HomeScreen
@@ -73,6 +75,7 @@ import com.rfksgn.myprayer.ui.theme.LocalLaunchProgress
 import com.rfksgn.myprayer.ui.theme.MyPrayerTheme
 import com.rfksgn.myprayer.ui.theme.QuranTheme
 import com.rfksgn.myprayer.ui.theme.quranColorScheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -90,6 +93,13 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { PrayerWidgetUpdater.refresh(applicationContext) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                runCatching { PrayerWidgetUpdater.publishPreviewsIfNeeded(applicationContext) }
+            }
+        }
 
         // Hold the splash over DataStore's first answer and the first schedule, so neither a blank frame nor
         // the loading spinner shows. 1.5s cap, so a stuck load still opens the app.

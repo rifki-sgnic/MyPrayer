@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.rfksgn.myprayer.core.widget.PrayerWidgetUpdater
 import com.rfksgn.myprayer.domain.model.ReminderMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -77,6 +78,7 @@ class AdzanPreferences(private val context: Context) : AdzanSettingsStore {
         context.userSettingsDataStore.edit { prefs ->
             prefs[modeKeyFor(prayerName)] = mode.name
         }
+        PrayerWidgetUpdater.refreshAsync(context)
     }
 
     override suspend fun saveCustomRegularAudio(uriString: String?, fileName: String) {

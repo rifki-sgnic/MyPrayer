@@ -12,7 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 // Every role a component reads is set here; unset roles fall back to Material's baseline purple.
-private val DarkColorScheme = darkColorScheme(
+internal val DarkColorScheme = darkColorScheme(
     primary = JadePrimary,
     onPrimary = Color(0xFF052E16),
     primaryContainer = JadeContainer,
@@ -44,7 +44,7 @@ private val DarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFF9DEDC)
 )
 
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = CypressPrimary,
     onPrimary = Color.White,
     primaryContainer = CypressContainer,

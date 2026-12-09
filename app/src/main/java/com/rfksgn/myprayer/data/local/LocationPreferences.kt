@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.rfksgn.myprayer.core.widget.PrayerWidgetUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -40,5 +41,6 @@ class LocationPreferences(private val context: Context) : LocationStore {
             prefs[LNG_KEY] = lng
             prefs[CITY_KEY] = city
         }
+        PrayerWidgetUpdater.refreshAsync(context)
     }
 }
